@@ -16,7 +16,21 @@ test("service worker excludes backend and authenticated requests from its cache"
   }
 });
 
-test("navigation failures use the local Arabic offline page", () => {
+test("only the generic public root shell may be cached as an HTML document", () => {
+  assert.match(serviceWorker, /url\.pathname === "\/"/);
+  assert.match(serviceWorker, /!url\.search/);
+  assert.match(serviceWorker, /DOCUMENT_CACHE/);
+  assert.doesNotMatch(serviceWorker, /documents\.put\(request/);
+  assert.match(serviceWorker, /restaurant-app-documents-/);
+});
+
+test("private, no-store, no-cache and Vary-star responses are excluded from all caches", () => {
+  assert.match(serviceWorker, /private\|no-store\|no-cache/i);
+  assert.match(serviceWorker, /vary\.trim\(\) === "\*"/);
+  assert.match(serviceWorker, /isCacheablePublicResponse\(response\)/);
+});
+
+test("navigation failures use the local Arabic offline page without caching deep-link HTML", () => {
   assert.match(serviceWorker, /request\.mode === "navigate"/);
   assert.match(serviceWorker, /caches\.match\(OFFLINE_URL\)/);
   assert.match(offlinePage, /لا يوجد اتصال بالإنترنت/);
