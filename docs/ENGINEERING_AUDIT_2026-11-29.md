@@ -58,6 +58,33 @@
 | 19 | work/uiux-19-responsive | 34 | 436 | 15 |
 | 20 | work/uiux-20-performance | 44 | 436 | 29 |
 
+### تحقق وجود المخرجات الأساسية في main
+
+| المهمة | ما وجدته في main | اختبارات مرتبطة |
+|---:|---|---|
+| 1 — نظام التصميم | `src/lib/design-tokens.ts` و`src/components/ui/design-primitives.tsx` | `design-system.test.mjs` |
+| 2 — الهيدر | غلاف المصادقة `src/routes/_authenticated/route.tsx` ومكونات الشريط | تغطية واجهة عامة؛ لا اختبار مستقل باسم المهمة |
+| 3 — التبويبات | `src/components/workspace-tabs.tsx` | `workspace-tabs-logic.test.mjs` |
+| 4 — مشغل التطبيقات | `src/components/app-launcher.tsx` | `app-launcher-regression.test.mjs` |
+| 5 — الرئيسية | `src/routes/_authenticated/dashboard.tsx` | `dashboard-quality.test.mjs` و`dashboard-welcome-customization.test.mjs` |
+| 6 — الإحصائيات | مؤشرات ورسوم لوحة التحكم المؤجلة | `deferred-dashboard-charts.test.mjs` |
+| 7 — الطلبات والمطبخ | صفحة المطبخ ومسار أحداث الطلبات | `kitchen-workflow.test.mjs` و`kitchen-ui-metrics.test.mjs` |
+| 8 — الإعلانات | صفحة الإعلانات ومساحات/مواضع الإعلان | `ads-route-separation.test.mjs` و`ads-multi-branch-targeting.test.mjs` |
+| 9 — العروض | صفحة العروض ومحرك الاستحقاق والاسترداد | `promotional-offers.test.mjs` و`promotion-calculation.test.mjs` |
+| 10 — الإشعارات | صفحة الإشعارات ومصادر الأحداث والروابط | اختبارات مصدر الإشعار والخصوصية والتزامن والروابط |
+| 11 — التقارير | صفحة التقارير مع نطاق الصلاحيات | `report-analytics.test.mjs` و`reports-permission-scope.test.mjs` |
+| 12 — الدعم والصحة | صفحة الدعم وفحص صحة الخدمات | `support-system-health.test.mjs` |
+| 13 — الإعدادات | صفحة الإعدادات وتفضيلات المستخدم | `settings-hardening.test.mjs` و`settings-preferences.test.mjs` |
+| 14 — الملف الشخصي | صفحة الملف الشخصي | `profile-completeness.test.mjs` |
+| 15 — الصلاحيات | صفحات المستخدمين والأدوار والصلاحيات | اختبارات enforcement وvisibility وroute guard وstage 15 |
+| 16 — أمن قاعدة البيانات | ترحيلات RLS وSECURITY DEFINER والمنح | اختبارات security phase وP1 وTask 16 وpgTAP |
+| 17 — Offline First | Service Worker وOffline Reference Cache | `offline-pwa.test.mjs` و`pwa-service-worker-cache.test.mjs` |
+| 18 — Offline Sync | `src/lib/offline-sync.ts` ومعالجات المزامنة | `offline-sync.test.mjs` واختبار Chromium |
+| 19 — التصميم المتجاوب | قواعد التخطيط للشاشات وPOS | `responsive-layout-regression.test.mjs` و`pos-horizontal-layout.test.mjs` |
+| 20 — الأداء | تحميل الرسوم عند الحاجة وتقسيم الموارد | `performance-resource-loading.test.mjs` و`deferred-dashboard-charts.test.mjs` |
+
+وجود الملفات والاختبارات يثبت وجود أساس برمجي وتغطية آلية، لكنه لا يثبت اكتمال كل سيناريو استخدام يدوياً. ما زالت هناك PRs مفتوحة للمهام 5 و15 و17 و19 و20، وبعض PRs للمهام 1–3 تستهدف فرع تكامل قديم لا `main`. يجب مراجعة الفروق المتبقية قبل إغلاق كل مهمة. كذلك لم أجد `capacitor.config.ts` في main؛ أي غلاف Android/Capacitor موجود في PR #64 لا يُعد جزءاً من النسخة الرئيسية الحالية. أما PWA وOffline Sync للويب فموجودان ومختبران، مع قصر الإرسال الآمن الحالي على حالة المطبخ.
+
 هذه الفروع متباعدة عن main، وبعض التغييرات نُقلت بالفعل عبر فروع تكامل وPRs أخرى. لا يجوز دمج أي فرع منها كاملاً أو استبدال ملفات main به دون مقارنة ثلاثية ومراجعة الملفات المتغيرة؛ قد تحتوي الفروع القديمة على نسخ متقادمة أو تتعارض مع إصلاحات main الأحدث.
 
 من أمثلة الأعمال التي ظهرت في تاريخ PRs المدمجة: مشغل التطبيقات، التبويبات، تحسينات لوحة التحكم، الإعلانات والمساحات، العروض، الإشعارات، التقارير، الدعم، الإعدادات، الملف الشخصي، Offline Kitchen Sync، وتحسينات الأداء. تبقى مطابقة كل بند فرعي من الوثيقة المعتمدة على النسخة الحالية مطلوبة، ولا يُعد وجود PR مدمج إثباتاً لاكتمال الوظيفة كلها.
