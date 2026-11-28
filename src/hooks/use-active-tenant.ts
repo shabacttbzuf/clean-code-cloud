@@ -166,8 +166,15 @@ export function useActiveTenant() {
       void queryClient.invalidateQueries({ queryKey: ["route-effective-permissions", activeId, user.id] });
       void queryClient.invalidateQueries({ queryKey: ["topbar-search-permissions", activeId, user.id] });
     };
+    // React StrictMode can mount, clean up, and immediately remount this
+    // effect while removeChannel() is still pending. Supabase reuses a channel
+    // for an existing topic, so a stable topic can return an already-subscribed
+    // channel and make the following .on() calls throw. Give each effect
+    // lifecycle its own topic; cleanup can then finish independently.
+    const channelInstanceId =
+      globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const channel = supabase
-      .channel(`authorization-state:${user.id}:${activeId}`)
+      .channel(`authorization-state:${user.id}:${activeId}:${channelInstanceId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "user_roles", filter: `user_id=eq.${user.id}` }, invalidateAuthorizationState)
       .on("postgres_changes", { event: "*", schema: "public", table: "user_permission_overrides", filter: `user_id=eq.${user.id}` }, invalidateAuthorizationState)
       .on("postgres_changes", { event: "*", schema: "public", table: "role_permissions", filter: `tenant_id=eq.${activeId}` }, invalidateAuthorizationState)
