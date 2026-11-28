@@ -81,18 +81,21 @@ jobs:
 
       - name: Start local Supabase
         id: start-supabase
+        timeout-minutes: 20
         run: |
-          # Clear only this ephemeral CI project's leftover Supabase containers before retrying.
-          supabase stop --no-backup || true
+          # This is an ephemeral CI stack. Bound each CLI call so a stalled Docker
+          # startup cannot hold the GitHub runner indefinitely.
+          timeout --signal=TERM --kill-after=30s 60s supabase stop --no-backup || true
           for attempt in 1 2 3; do
-            if supabase start --exclude studio,edge-runtime,logflare,vector,inbucket; then
+            if timeout --signal=TERM --kill-after=30s 240s supabase start --exclude studio,edge-runtime,logflare,vector,inbucket; then
               exit 0
             fi
-            echo "Supabase startup attempt $attempt failed; cleaning up before retry."
-            supabase stop --no-backup || true
+            echo "Supabase startup attempt $attempt failed or timed out; cleaning up before retry."
+            timeout --signal=TERM --kill-after=30s 60s supabase stop --no-backup || true
+            docker ps -a --format 'table {{.Names}}\t{{.Status}}' || true
             if [ "$attempt" -lt 3 ]; then sleep $((attempt * 15)); fi
           done
-          echo "::error::Supabase local stack failed to start after 3 attempts."
+          echo "::error::Supabase local stack failed after 3 bounded attempts."
           exit 1
 
       - name: Apply all migrations to a clean local database
