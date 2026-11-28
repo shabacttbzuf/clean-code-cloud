@@ -401,6 +401,8 @@ html {
 
 
 /* Mainline responsive hardening: stable mobile header and application overlays. */
+.topbar-brand { flex: 0 0 auto; }
+
 .app-launcher-root { min-width: 0; flex: 0 0 auto; }
 .app-launcher-panel {
   max-width: calc(100vw - 1rem);
