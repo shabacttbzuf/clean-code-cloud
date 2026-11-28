@@ -398,3 +398,81 @@ html {
     overflow-y: auto;
   }
 }
+
+
+/* Mainline responsive hardening: stable mobile header and application overlays. */
+.app-launcher-root { min-width: 0; flex: 0 0 auto; }
+.app-launcher-panel {
+  max-width: calc(100vw - 1rem);
+  max-height: min(78dvh, 42.5rem);
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  padding-bottom: max(.75rem, env(safe-area-inset-bottom));
+}
+[data-design-table-container] {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+}
+.workspace-surface main,
+.workspace-surface main > * { min-width: 0; max-width: 100%; }
+@media (max-width: 640px) {
+  .responsive-topbar {
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: .35rem;
+    padding-top: max(.45rem, env(safe-area-inset-top));
+    padding-inline: max(.55rem, env(safe-area-inset-left)) max(.55rem, env(safe-area-inset-right));
+  }
+  .responsive-topbar .topbar-primary {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    gap: .4rem;
+  }
+  .responsive-topbar .topbar-actions {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: .3rem;
+  }
+  .responsive-topbar .topbar-tenant-trigger {
+    flex: 1 1 5rem;
+    max-width: none;
+    overflow: hidden;
+  }
+  .responsive-topbar .topbar-branch-trigger {
+    flex: 0 0 2.5rem;
+  }
+  .responsive-topbar .topbar-actions > button,
+  .responsive-topbar .topbar-actions [data-radix-dropdown-menu-trigger] {
+    min-width: 2.5rem;
+    min-height: 2.5rem;
+  }
+  .app-launcher-panel {
+    position: fixed;
+    inset-inline: max(.5rem, env(safe-area-inset-left)) max(.5rem, env(safe-area-inset-right));
+    top: calc(env(safe-area-inset-top) + 6.75rem);
+    z-index: 60;
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 7.25rem);
+    margin: 0;
+  }
+  .workspace-surface main {
+    padding-bottom: max(.875rem, env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 640px) and (orientation: landscape) and (max-height: 520px) {
+  .responsive-topbar { min-height: 3.25rem; }
+  .app-launcher-panel {
+    top: calc(env(safe-area-inset-top) + 5.5rem);
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 6rem);
+  }
+}
+@media (max-width: 380px) {
+  .responsive-topbar .topbar-primary { gap: .25rem; }
+  .responsive-topbar .topbar-tenant-trigger > span:nth-child(2) { display: none; }
+}
