@@ -1,4 +1,5 @@
-const CACHE_NAME = "restaurant-app-shell-v1";
+const CACHE_NAME = "restaurant-app-shell-v2";
+const DOCUMENT_CACHE = "restaurant-app-documents-v2";
 const OFFLINE_URL = "/offline.html";
 const PRECACHE_URLS = [OFFLINE_URL, "/manifest.webmanifest", "/icon.svg", "/favicon.ico"];
 const MAX_CACHED_ASSETS = 250;
@@ -17,7 +18,7 @@ self.addEventListener("activate", (event) => {
         keys
           .filter((key) =>
             (key.startsWith("restaurant-app-shell-") && key !== CACHE_NAME) ||
-            (key.startsWith("restaurant-app-documents-") && key !== "restaurant-app-documents-v1"),
+            (key.startsWith("restaurant-app-documents-") && key !== DOCUMENT_CACHE),
           )
           .map((key) => caches.delete(key)),
       ),
@@ -30,6 +31,15 @@ function isBackendRequest(url) {
   return /^\/(?:rest\/v1|auth\/v1|storage\/v1|functions\/v1|realtime|graphql|api)(?:\/|$)/i.test(
     url.pathname,
   );
+}
+
+function isCacheablePublicResponse(response) {
+  if (!response.ok || response.type !== "basic") return false;
+  const cacheControl = response.headers.get("cache-control") || "";
+  const vary = response.headers.get("vary") || "";
+  if (/private|no-store|no-cache/i.test(cacheControl)) return false;
+  if (vary.trim() === "*") return false;
+  return true;
 }
 
 async function trimAssetCache(cache) {
@@ -49,28 +59,27 @@ self.addEventListener("fetch", (event) => {
   if (request.mode === "navigate") {
     event.respondWith(
       (async () => {
-        const documents = await caches.open("restaurant-app-documents-v1");
         try {
           const response = await fetch(request);
           const contentType = response.headers.get("content-type") || "";
-          const cacheControl = response.headers.get("cache-control") || "";
-          // Authenticated TanStack routes use ssr:false: this is the generic app
-          // document shell, not rendered tenant or user data. Never cache URLs
-          // carrying query parameters (OAuth codes/tokens) or no-store responses.
+          // Cache only the generic public SPA shell at "/". Deep links, auth
+          // callbacks, query-bearing URLs and personalized documents are never cached.
           if (
-            response.ok &&
-            contentType.includes("text/html") &&
+            url.pathname === "/" &&
             !url.search &&
-            !cacheControl.toLowerCase().includes("no-store") &&
-            !request.headers.has("authorization") &&
-            url.pathname !== "/auth"
+            isCacheablePublicResponse(response) &&
+            contentType.includes("text/html")
           ) {
-            await documents.put(request, response.clone());
+            const documents = await caches.open(DOCUMENT_CACHE);
+            try {
+              await documents.put(new URL("/", self.location.origin).toString(), response.clone());
+            } catch {
+              // Storage quota must not break online navigation.
+            }
           }
           return response;
         } catch {
-          const cachedDocument = !url.search ? await documents.match(request) : undefined;
-          if (cachedDocument) return cachedDocument;
+          const documents = await caches.open(DOCUMENT_CACHE);
           const appShell = await documents.match(new URL("/", self.location.origin).toString());
           if (appShell) return appShell;
           const offlinePage = await caches.match(OFFLINE_URL);
@@ -98,9 +107,13 @@ self.addEventListener("fetch", (event) => {
       const cache = await caches.open(CACHE_NAME);
       try {
         const response = await fetch(request);
-        if (response.ok && response.type !== "opaque") {
-          await cache.put(request, response.clone());
-          await trimAssetCache(cache);
+        if (isCacheablePublicResponse(response)) {
+          try {
+            await cache.put(request, response.clone());
+            await trimAssetCache(cache);
+          } catch {
+            // Storage quota must not break online asset delivery.
+          }
         }
         return response;
       } catch {
