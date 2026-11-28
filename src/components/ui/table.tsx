@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
   ({ className, ...props }, ref) => (
-    <div data-design-table-container className="relative w-full min-w-0 overflow-auto rounded-[var(--radius-card)]">
+    <div data-design-table-container className="relative w-full min-w-0 max-w-full overflow-auto overscroll-x-contain rounded-[var(--radius-card)]">
       <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
     </div>
   ),
