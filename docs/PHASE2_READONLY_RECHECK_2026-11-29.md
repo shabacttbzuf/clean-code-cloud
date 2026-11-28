@@ -188,3 +188,17 @@ ads_placements_company_fk_index
 اختبار `supabase/tests/inventory_adjustment_permission_scope.test.sql` الموجود في main يتحقق بالفعل من سحب INSERT/UPDATE/DELETE/TRUNCATE المباشر على `inventory`، واختبار `supabase/tests/api_role_grant_hardening.test.sql` المضاف في PR #126 يحمي امتيازات المصروفات والرواتب وامتيازات API العامة. هذه الاختبارات نجحت على قاعدة CI محلية أعيد بناؤها من جميع migrations، لكنها لا تعني أن الإنتاج الحالي يحقق هذه الشروط.
 
 **مستوى الخطر:** مرتفع لسلامة دفتر المخزون، ومرتفع لحفظ السجلات المالية والتاريخية. لا يُنصح بفتح النشر الإنتاجي أو تفعيل اعتماد العمليات المالية والمخزنية قبل مصالحة الترحيلات، واختبارها على Staging، ثم تطبيق خطة إصلاح معتمدة مع نسخة احتياطية واختبار استعادة. لم يُنفذ أي تعديل على الإنتاج.
+
+
+### تأكيد خطر الحذف المتسلسل لتاريخ المنتج والمخزون
+
+فُحصت علاقات FK الحية مباشرة، وكانت النتيجة:
+- `inventory.product_id -> products.id`: `ON DELETE CASCADE`.
+- `inventory_transactions.product_id -> products.id`: `ON DELETE CASCADE`.
+- `sale_items.product_id -> products.id`: `ON DELETE SET NULL`.
+
+وبالتزامن، ما زال دور `authenticated` يملك امتياز DELETE على `public.products`. توجد سياسات RLS restrictive تحدد المستخدم والنطاق والصلاحية، لكنها لا تمنع المستخدم المصرح له بمفتاح حذف المنتج من تنفيذ الحذف المادي. لذلك فإن حذف منتج واحد عبر Data API قد يؤدي إلى حذف صف المخزون وحركاته المرتبطة به بالتتابع، وليس مجرد أرشفة المنتج.
+
+ملف المصدر `20261125110000_prevent_product_history_deletion.sql` يعالج الخطر بسحب DELETE من API roles وتغيير علاقتي inventory وinventory_transactions إلى `ON DELETE RESTRICT`، لكن اسم هذا الترحيل غير موجود في سجل الإنتاج، والكتالوج الحي ما زال يعرض `CASCADE` والمنح المباشر.
+
+**مستوى الخطر: حرج لحفظ تاريخ المخزون.** يجب اعتبار حذف المنتجات المادي محظوراً إنتاجياً حتى تتم المصالحة وتطبيق الحماية عبر Staging وخطة نشر موثقة. لا توجد أي عملية حذف أو كتابة نفذت أثناء الفحص.
