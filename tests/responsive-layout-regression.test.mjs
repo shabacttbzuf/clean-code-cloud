@@ -8,6 +8,7 @@ const route = read("../src/routes/_authenticated/route.tsx");
 const launcher = read("../src/components/app-launcher.tsx");
 const chart = read("../src/components/ui/chart.tsx");
 const table = read("../src/components/ui/table.tsx");
+const tabs = read("../src/components/ui/tabs.tsx");
 const root = read("../src/routes/__root.tsx");
 const pos = read("../src/routes/_authenticated/pos.tsx");
 const reports = read("../src/routes/_authenticated/reports.tsx");
@@ -29,9 +30,11 @@ test("application launcher fits narrow screens without overflowing the viewport"
 });
 
 test("charts and data tables use fluid containers and horizontal overflow handling", () => {
-  assert.match(chart, /aspect-video/);
+  assert.match(chart, /aspect-video w-full min-w-0 max-w-full/);
   assert.match(chart, /ResponsiveContainer/);
-  assert.match(table, /min-w-0 overflow-auto/);
+  assert.match(table, /min-w-0 max-w-full overflow-auto overscroll-x-contain/);
+  assert.match(tabs, /overflow-x-auto overscroll-x-contain/);
+  assert.match(tabs, /min-h-9 shrink-0/);
 });
 
 test("reduced-motion preference is respected", () => {
@@ -50,6 +53,6 @@ test("critical sales, reports, settings and user forms retain responsive grid or
   assert.match(reports, /overflow-x-auto/);
   assert.match(reports, /flex-wrap/);
   assert.match(settings, /grid gap-3 sm:grid-cols-2/);
-  assert.match(users, /grid-cols-2 gap-3/);
+  assert.match(users, /grid-cols-1 gap-3 sm:grid-cols-2/);
   assert.match(users, /md:grid-cols-2 xl:grid-cols-3/);
 });
