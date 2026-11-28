@@ -32,11 +32,12 @@ test("offline authentication uses only an already persisted Supabase session", (
   assert.match(membershipsHook, /auth-memberships:v1/);
 });
 
-test("offline document cache excludes OAuth query strings and auth page", () => {
-  assert.match(serviceWorker, /contentType\.includes\("text\/html"\)/);
-  assert.match(serviceWorker, /!url\.search/);
-  assert.match(serviceWorker, /url\.pathname !== "\/auth"/);
-  assert.match(serviceWorker, /restaurant-app-documents-v1/);
+test("offline document cache stores only the public root shell and excludes OAuth query strings", () => {
+  assert.match(serviceWorker, /contentType\\.includes\\("text\\/html"\\)/);
+  assert.match(serviceWorker, /url\\.pathname === "\\/"/);
+  assert.match(serviceWorker, /!url\\.search/);
+  assert.match(serviceWorker, /restaurant-app-documents-v2/);
+  assert.doesNotMatch(serviceWorker, /documents\\.put\\(request/);
 });
 
 test("POS caches only branch list and product/category reference catalog", () => {
