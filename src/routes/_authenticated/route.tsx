@@ -464,7 +464,7 @@ function TopBar() {
           </Button>
         </Link>
         <AppLauncher />
-        <div className="topbar-brand grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-[#174b91] to-[#102f5c] text-[#f5c65b] shadow-sm" aria-label="شعار النظام">{tenant?.logo_url ? <img src={tenant.logo_url} alt={`شعار ${tenant.name || "الشركة"}`} className="h-full w-full object-contain" loading="lazy" /> : <Building2 className="h-5 w-5" />}</div>
+        <div className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-[#174b91] to-[#102f5c] text-[#f5c65b] shadow-sm" aria-label="شعار النظام">{tenant?.logo_url ? <img src={tenant.logo_url} alt={`شعار ${tenant.name || "الشركة"}`} className="h-full w-full object-contain" loading="lazy" /> : <Building2 className="h-5 w-5" />}</div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button type="button" className="topbar-tenant-trigger min-w-0 rounded-lg px-1 text-right outline-none transition hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-[#174b91]" aria-label="اختيار الشركة">
