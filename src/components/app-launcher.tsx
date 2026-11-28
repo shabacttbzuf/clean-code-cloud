@@ -215,12 +215,12 @@ export function AppLauncher() {
   );
 
   return (
-    <div className="relative" ref={launcherRef}>
-      <Button type="button" variant="outline" size="icon" title="التطبيقات" aria-label="فتح التطبيقات" className="h-10 w-10 shrink-0 rounded-xl border-[#dce5f3] bg-white text-[#174b91] shadow-sm transition hover:border-[#174b91] hover:bg-blue-50" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+    <div className="app-launcher-root relative" ref={launcherRef}>
+      <Button type="button" variant="outline" size="icon" title="التطبيقات" aria-label="فتح التطبيقات" className="app-launcher-trigger h-10 w-10 shrink-0 rounded-xl border-[#dce5f3] bg-white text-[#174b91] shadow-sm transition hover:border-[#174b91] hover:bg-blue-50" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <LayoutGrid className="h-[18px] w-[18px]" />
       </Button>
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-2 max-h-[min(78vh,680px)] w-[min(94vw,520px)] overflow-y-auto rounded-2xl border border-slate-200 bg-popover p-3 text-popover-foreground shadow-2xl ring-1 ring-black/5 sm:p-4" dir="rtl">
+        <div className="app-launcher-panel absolute right-0 top-full z-50 mt-2 max-h-[min(78dvh,680px)] w-[min(94vw,520px)] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-popover p-3 text-popover-foreground shadow-2xl ring-1 ring-black/5 sm:p-4" dir="rtl">
           <div className="mb-3 flex items-center justify-between">
             <div>
               <h2 className="text-base font-bold text-[#173b67]">التطبيقات والأقسام</h2>
