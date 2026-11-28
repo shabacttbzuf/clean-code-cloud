@@ -9,9 +9,9 @@ const source = await readFile(
 
 test("authorization realtime channel uses a unique topic for each effect lifecycle", () => {
   assert.match(source, /channelInstanceId/);
-  assert.match(
-    source,
-    /channel\(`authorization-state:\$\{user\.id\}:\$\{activeId\}:\$\{channelInstanceId\}`)/,
+  assert.ok(
+    source.includes("channel(`authorization-state:${user.id}:${activeId}:${channelInstanceId}`)"),
+    "channel topic should include the per-effect lifecycle identifier",
   );
   assert.match(source, /globalThis\.crypto\?\.randomUUID\?\./);
 });
