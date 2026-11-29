@@ -30,7 +30,7 @@ const statusColors: Record<string, string> = {
 };
 
 function PayrollPage() {
-  const { tenantId, tenant, hasPermission } = useActiveTenant();
+  const { tenantId, tenant, userId, activeCompanyId, activeBranchId, hasPermission } = useActiveTenant();
   const canRunPayroll = hasPermission("payroll.run");
   const canApprovePayroll = hasPermission("payroll.approve");
   const canPrintPayroll = hasPermission("hr.payroll.print");
@@ -42,7 +42,7 @@ function PayrollPage() {
   const [year, setYear] = useState(now.getFullYear());
 
   const runsQ = useQuery({
-    queryKey: ["payroll-runs", tenantId],
+    queryKey: ["payroll-runs", userId, tenantId, activeCompanyId, activeBranchId],
     queryFn: async (): Promise<Run[]> => {
       const { data, error } = await supabase.from("payroll_runs").select("*").eq("tenant_id", tenantId!).order("period_year", { ascending: false }).order("period_month", { ascending: false });
       if (error) throw error;
@@ -52,7 +52,7 @@ function PayrollPage() {
   });
 
   const items = useQuery({
-    queryKey: ["payroll-items", expanded],
+    queryKey: ["payroll-items", userId, tenantId, activeCompanyId, activeBranchId, expanded],
     queryFn: async (): Promise<Item[]> => {
       if (!expanded) return [];
       const { data, error } = await supabase.from("payroll_items").select("*").eq("payroll_run_id", expanded);
@@ -63,7 +63,7 @@ function PayrollPage() {
   });
 
   const employees = useQuery({
-    queryKey: ["employees-min", tenantId],
+    queryKey: ["employees-min", userId, tenantId, activeCompanyId, activeBranchId],
     queryFn: async () => {
       const { data, error } = await supabase.from("employees").select("id, full_name").eq("tenant_id", tenantId!);
       if (error) throw error;
@@ -81,27 +81,27 @@ function PayrollPage() {
   const [rejectReason, setRejectReason] = useState("");
 
   const run = useMutation({
-    mutationFn: () => { if (!canRunPayroll) throw new Error("لا تملك صلاحية تشغيل الرواتب."); return runFn({ data: { tenant_id: tenantId!, branch_id: null, month, year } }); },
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["payroll-runs", tenantId] }); toast.success(`تم إنشاء الدورة لـ ${r.employees_count} موظف`); setOpen(false); },
+    mutationFn: () => { if (!canRunPayroll) throw new Error("لا تملك صلاحية تشغيل الرواتب."); return runFn({ data: { tenant_id: tenantId!, branch_id: activeBranchId, month, year } }); },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["payroll-runs"] }); toast.success(`تم إنشاء الدورة لـ ${r.employees_count} موظف`); setOpen(false); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل"),
   });
 
   const approve = useMutation({
     mutationFn: (id: string) => { if (!canApprovePayroll) throw new Error("لا تملك صلاحية اعتماد الرواتب."); return approveFn({ data: { id, tenant_id: tenantId! } }); },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-runs", tenantId] }); toast.success("تم الاعتماد"); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-runs"] }); toast.success("تم الاعتماد"); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل"),
   });
 
   const pay = useMutation({
     mutationFn: (id: string) => { if (!canApprovePayroll) throw new Error("لا تملك صلاحية تسجيل دفع الرواتب."); return payFn({ data: { id, tenant_id: tenantId! } }); },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-runs", tenantId] }); toast.success("تم تسجيل الدفع"); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-runs"] }); toast.success("تم تسجيل الدفع"); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل"),
   });
 
   const reject = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => { if (!canApprovePayroll) throw new Error("لا تملك صلاحية رفض دورة الرواتب."); return rejectFn({ data: { id, tenant_id: tenantId!, reason } }); },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["payroll-runs", tenantId] });
+      qc.invalidateQueries({ queryKey: ["payroll-runs"] });
       toast.success("تم رفض الدورة — يمكن إعادة تشغيلها");
       setRejecting(null); setRejectReason("");
     },
@@ -131,7 +131,7 @@ function PayrollPage() {
                     </Select>
                   </div>
                 </div>
-                <p className="text-xs text-muted-foreground">ستُحسب الرواتب لكل الموظفين النشطين وتُطبَّق المكافآت/الحسميات المعلّقة تلقائياً.</p>
+                <p className="text-xs text-muted-foreground">ستُحسب الرواتب للموظفين النشطين ضمن نطاق الفرع المحدد، أو جميع الفروع إذا كان نطاقك يسمح بذلك، مع تطبيق المكافآت/الحسميات المعلّقة تلقائياً.</p>
               </div>
               <DialogFooter>
                 <Button onClick={() => run.mutate()} disabled={run.isPending}>
