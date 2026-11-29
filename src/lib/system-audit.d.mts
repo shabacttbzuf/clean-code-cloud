@@ -6,3 +6,4 @@ export function auditHistoryKey(): string;
 
 export function classifyWorkflowRun(run: { status?: string; conclusion?: string | null } | null | undefined): AuditState;
 export function summarizeWorkflowJobs(jobs: Array<{ status?: string; conclusion?: string | null }> | null | undefined): { total: number; success: number; failed: number; running: number; skipped: number };
+export function calculateAuditProgress(results: Array<{ state: AuditState }>): { eligible: number; resolved: number; percent: number };
