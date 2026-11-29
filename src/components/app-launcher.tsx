@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
-  Search, LayoutGrid, Crown, Building, Briefcase, BadgeCheck,
+  Search, LayoutGrid, Crown, Building, Briefcase, BadgeCheck, Activity,
   KeyRound, History, UsersRound, ShieldCheck, ScrollText, Palette, Bookmark, Star, X, Clock, UserRound,
 } from "lucide-react";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
