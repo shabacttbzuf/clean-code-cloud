@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { classifyDatabaseProbe, safeAuditError, summarizeAudit, auditHistoryKey } from "../src/lib/system-audit.mjs";
+import { classifyDatabaseProbe, safeAuditError, summarizeAudit, auditHistoryKey, calculateAuditProgress } from "../src/lib/system-audit.mjs";
 test("database probes distinguish access denial, missing schema and success", () => {
   assert.equal(classifyDatabaseProbe(null), "passed");
   assert.equal(classifyDatabaseProbe({ code: "42501" }), "warning");
@@ -48,4 +48,16 @@ test("GitHub Actions results are never reported green while running or failed", 
     { status: "in_progress", conclusion: null },
     { status: "completed", conclusion: "skipped" },
   ]), { total: 4, success: 1, failed: 1, running: 1, skipped: 1 });
+});
+
+test("progress excludes unsupported checks and counts cancelled checks as resolved, not passed", () => {
+  const progress = calculateAuditProgress([
+    { state: "passed" },
+    { state: "warning" },
+    { state: "pending" },
+    { state: "not_run" },
+    { state: "cancelled" },
+  ]);
+  assert.deepEqual(progress, { eligible: 4, resolved: 3, percent: 75 });
+  assert.deepEqual(calculateAuditProgress([{ state: "not_run" }]), { eligible: 0, resolved: 0, percent: 0 });
 });
