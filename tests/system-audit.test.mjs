@@ -35,3 +35,17 @@ test("system audit page is protected by audit.view and registered in both naviga
   assert.match(tree, /AuthenticatedSystemAuditRouteImport/);
   assert.match(tree, /'\/_authenticated\/system-audit'/);
 });
+
+test("GitHub Actions results are never reported green while running or failed", async () => {
+  const { classifyWorkflowRun, summarizeWorkflowJobs } = await import("../src/lib/system-audit.mjs");
+  assert.equal(classifyWorkflowRun({ status: "completed", conclusion: "success" }), "passed");
+  assert.equal(classifyWorkflowRun({ status: "in_progress", conclusion: null }), "warning");
+  assert.equal(classifyWorkflowRun({ status: "completed", conclusion: "failure" }), "failed");
+  assert.equal(classifyWorkflowRun(null), "warning");
+  assert.deepEqual(summarizeWorkflowJobs([
+    { status: "completed", conclusion: "success" },
+    { status: "completed", conclusion: "failure" },
+    { status: "in_progress", conclusion: null },
+    { status: "completed", conclusion: "skipped" },
+  ]), { total: 4, success: 1, failed: 1, running: 1, skipped: 1 });
+});
