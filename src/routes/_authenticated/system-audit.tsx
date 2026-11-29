@@ -82,9 +82,9 @@ function SystemAuditPage() {
     });
     for (const table of ["profiles", "branches", "products", "sales", "notifications"] as const) {
       await execute("db-" + table, async () => {
-        const result = await supabase.from(table).select("id", { count: "exact", head: true }).limit(1);
+        const result = await supabase.from(table).select("id", { head: true }).limit(1);
         const state = classifyDatabaseProbe(result.error);
-        if (state === "passed") return { state, detail: "استجاب الجدول لاستعلام HEAD. السجلات المرئية وفق RLS: " + (result.count ?? "غير متاح") + "." };
+        if (state === "passed") return { state, detail: "استجاب الجدول لاستعلام HEAD محدود دون تنزيل سجلات أو حساب إجماليها. هذا يؤكد إمكانية الوصول وفق RLS فقط، ولا يثبت سلامة محتوى البيانات." };
         if (state === "failed") return { state, detail: "الجدول أو العمود المتوقع غير متاح (" + safeAuditError(result.error).code + ")." };
         return { state, detail: "تعذر تأكيد القراءة أو الاتصال (" + safeAuditError(result.error).code + ")؛ لا يثبت ذلك فساد البيانات." };
       });
