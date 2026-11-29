@@ -81,5 +81,5 @@ test("support content remains responsive and provides user guidance for partial 
   assert.match(support, /sm:grid-cols-2/);
   assert.match(support, /xl:grid-cols-3/);
   assert.match(support, /إرشادات/);
-  assert.match(support, /لا تكرر/);
+  assert.match(support, /لا تكرر العمليات المالية/);
 });
