@@ -20,3 +20,18 @@ test("score excludes skipped checks", () => {
   assert.equal(summarizeAudit([]).overall, "unknown");
 });
 test("history key is versioned", () => assert.match(auditHistoryKey(), /system-audit-history-v1/));
+
+test("system audit page is protected by audit.view and registered in both navigation surfaces", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync(new URL("../src/routes/_authenticated/system-audit.tsx", import.meta.url), "utf8");
+  const guard = readFileSync(new URL("../src/routes/_authenticated/route.tsx", import.meta.url), "utf8");
+  const sidebar = readFileSync(new URL("../src/components/app-sidebar.tsx", import.meta.url), "utf8");
+  const launcher = readFileSync(new URL("../src/components/app-launcher.tsx", import.meta.url), "utf8");
+  const tree = readFileSync(new URL("../src/routeTree.gen.ts", import.meta.url), "utf8");
+  assert.match(route, /createFileRoute\("\/_authenticated\/system-audit"\)/);
+  assert.match(guard, /prefix: "\/system-audit", permission: "audit.view"/);
+  assert.match(sidebar, /url: "\/system-audit".*permission: "audit.view"/);
+  assert.match(launcher, /url: "\/system-audit".*permission: "audit.view"/);
+  assert.match(tree, /AuthenticatedSystemAuditRouteImport/);
+  assert.match(tree, /'\/_authenticated\/system-audit'/);
+});
