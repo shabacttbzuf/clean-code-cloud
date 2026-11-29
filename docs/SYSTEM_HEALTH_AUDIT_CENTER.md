@@ -97,3 +97,47 @@
 - Advisor الأداء: 63 فهرساً غير مستخدم في نافذة الرصد. لا تحذف الفهارس تلقائياً؛ قد تكون جديدة أو تخدم تقارير/أحمال دورية أو مفاتيح خارجية.
 
 لم تُجر أي تغييرات على الإنتاج. هذه نتائج Advisors وكتالوج وليست اختبارات عزل بين حسابات متعددة؛ اختبار العزل يتطلب هويات اختبار معزولة ومجموعة شركات/فروع تجريبية. لا تُعرض أعداد الصفوف أو بيانات الأعمال داخل واجهة الفحص.
+
+## 11. تحقق لاحق — 30 نوفمبر 2026
+
+### GitHub Actions
+
+تم التحقق من آخر تشغيل CI للفرع `feat/system-health-audit-center`:
+
+- Run: `46310277264`
+- SHA: `7056cfafee5ef47604c02112d30cf1536374d78e`
+- النتيجة: `completed / success`.
+- نجحت جميع خطوات الوظيفة `verify`: تثبيت الاعتماديات، Lint لوحدات الخادم المتغيرة، TypeScript Typecheck، الاختبارات، Production Build، قبول Offline Sync في Chromium، تشغيل Supabase محلياً، تطبيق جميع migrations على قاعدة محلية نظيفة، واختبارات PostgreSQL pgTAP.
+- هذا يثبت نجاح CI لهذا SHA فقط، ولا يثبت اختبار جميع صفحات التطبيق بصرياً أو تطابق إصدار Vercel المنشور.
+
+### قراءة PostgreSQL مباشرة — دون أي كتابة
+
+استُخدمت استعلامات SELECT على كتالوجات PostgreSQL في مشروع Supabase الإنتاجي. لم يُنفذ DDL أو DML:
+
+- PostgreSQL 17.11؛ المشروع بحالة ACTIVE_HEALTHY.
+- 56 جدولاً في public، ولا يوجد جدول public معطل عنه RLS.
+- 3 جداول RLS دون سياسات: `private.kitchen_order_sync_requests` و`public.marketing_campaign_events` و`public.pos_access_credentials`. يجب مراجعة قصدية التصميم ومسارات الخادم؛ لا تُضاف سياسات عامة تلقائياً.
+- 5 قيود NOT VALID في كامل قاعدة البيانات؛ أربعة منها في public:
+  - `inventory.inventory_quantity_nonnegative`
+  - `leave_requests.leave_requests_positive_days`
+  - `leave_requests.leave_requests_rejected_by_fkey`
+  - `leave_requests.leave_requests_valid_date_range`
+  والخامس قيد داخلي في `realtime.messages` باسم `messages_payload_exclusive`.
+- 197 مفتاحاً خارجياً، و217 Trigger غير داخلي؛ لا توجد Triggers معطلة.
+- لا توجد فهارس غير صالحة.
+- 12 دالة SECURITY DEFINER في public؛ جميعها التي ظهرت في الفحص لها search_path مضبوط، ولم يكن أي منها قابلاً للتنفيذ بواسطة anon أو authenticated وفق `has_function_privilege`.
+- وظيفة Edge واحدة ظاهرة: `bootstrap-first-super-owner`، نشطة وJWT verification مفعّل.
+
+### Supabase Advisors
+
+أظهرت القراءة الأحدث:
+- Security: 3 جداول RLS بلا سياسات، وتحذير واحد لتعطيل حماية كلمات المرور المخترقة.
+- Performance: 4 سياسات في `notification_reads` تعيد تقييم دوال auth لكل صف؛ 122 حالة سياسات permissive متعددة؛ و63 فهرساً لم يُستخدم في نافذة الرصد.
+- هذه ملاحظات للمراجعة وليست إذناً بتغيير سياسات أو حذف فهارس. يلزم اختبار RLS والعبء قبل أي تحسين.
+
+### حدود النسخة الحالية
+
+- فحص GitHub Actions متصل من واجهة المركز لكنه يقرأ CI للفرع `main`، وليس SHA الحالي تلقائياً.
+- فحوص كتالوج PostgreSQL وSupabase Advisors التي نفذت هنا تمت عبر اتصال إداري آمن خارج المتصفح؛ لم تُربط بعد بمسار خادمي داخل التطبيق.
+- سجل نتائج الواجهة ما زال محلياً في المتصفح؛ لا يوجد سجل مركزي موثوق لدورات هذا المركز حتى الآن.
+- لم تُنفذ اختبارات عزل متعددة الشركات/الفروع أو معاملات مالية اصطناعية على بيئة اختبار مستقلة، ولم تُجرَ إصلاحات على الإنتاج.
