@@ -20,6 +20,8 @@ test("payroll generation uses the active authorized branch scope", () => {
 test("server rejects tenant-wide or foreign-branch payroll requests from branch-bound users", () => {
   assert.match(payrollFunctions, /\.from\("user_roles"\)[\s\S]*?\.eq\("user_id", context\.userId\)[\s\S]*?\.eq\("tenant_id", data\.tenant_id\)/);
   assert.match(payrollFunctions, /const isBranchBound =/);
+  assert.match(payrollFunctions, /supabase\.rpc\("is_super_owner"/);
+  assert.match(payrollFunctions, /isSuperOwner !== true && isBranchBound/);
   assert.match(payrollFunctions, /isBranchBound && \(!data\.branch_id \|\| !actorBranchIds\.includes\(data\.branch_id\)\)/);
 });
 
