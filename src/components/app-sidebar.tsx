@@ -22,6 +22,7 @@ import {
   Layers,
   ShieldCheck,
   ScrollText,
+  Activity,
   KeyRound,
   Briefcase,
   CalendarDays,
@@ -220,6 +221,7 @@ export function AppSidebar() {
   if (isSuperOwner) systemItems.push({ title: "استوديو تطوير النظام", url: "/settings#developer-studio", icon: Palette });
   if (showAdmin) systemItems.push({ title: "إدارة النظام", url: "/admin", icon: ShieldCheck });
   systemItems.push({ title: "سجل التدقيق", url: "/audit-logs", icon: ScrollText, permission: "audit.view" });
+  systemItems.push({ title: "مركز فحص وصحة النظام", url: "/system-audit", icon: Activity, permission: "audit.view" });
 
   const customGroup: AppNavigationGroup = {
     label: "اختصارات مخصصة",
