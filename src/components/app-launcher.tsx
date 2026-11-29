@@ -17,7 +17,7 @@ type NavOverride = { title?: string; hidden?: boolean };
 // Base routes verified against src/routeTree.gen.ts. Parameterized detail routes
 // intentionally remain reachable from their parent application, not as launcher tiles.
 const APP_LAUNCHER_ROUTE_PATHS = new Set([
-  "/admin", "/audit-logs", "/branches", "/cash-sessions", "/categories",
+  "/admin", "/audit-logs", "/system-audit", "/branches", "/cash-sessions", "/categories",
   "/companies", "/customers", "/dashboard", "/departments", "/employment-types",
   "/expense-categories", "/expenses", "/job-titles", "/tables", "/kitchen",
   "/login-history", "/notifications", "/support", "/owner-center", "/pos",
@@ -67,6 +67,7 @@ const APP_DESCRIPTIONS: Record<string, string> = {
   "/owner-center": "إدارة المالك الرئيسي",
   "/admin": "إدارة وتهيئة النظام",
   "/audit-logs": "سجل العمليات والتدقيق",
+  "/system-audit": "فحص صحة النظام والأمان والتكامل",
   "/profile": "بيانات حسابك وتفضيلاته",
 };
 
@@ -168,6 +169,7 @@ export function AppLauncher() {
     if (isSuperOwner) systemItems.push({ title: "استوديو تطوير النظام", url: "/settings#developer-studio", icon: Palette });
     if (isSuperOwner || totalCount === 0) systemItems.push({ title: "إدارة النظام", url: "/admin", icon: ShieldCheck });
     systemItems.push({ title: "سجل التدقيق", url: "/audit-logs", icon: ScrollText, permission: "audit.view" });
+    systemItems.push({ title: "مركز فحص وصحة النظام", url: "/system-audit", icon: Activity, permission: "audit.view" });
 
     const sourceGroups: AppNavigationGroup[] = [
       ...appNavigationGroups,
