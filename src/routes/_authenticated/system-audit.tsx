@@ -76,7 +76,7 @@ function SystemAuditPage() {
       const permissions = (data ?? []) as string[];
       return isSuperOwner || permissions.includes("audit.view") ? { state: "passed", detail: "تم تأكيد audit.view أو حالة Super Owner." } : { state: "failed", detail: "لم تُرجع خدمة الصلاحيات audit.view." };
     });
-    for (const table of ["profiles", "branches", "products", "sales", "notifications"]) {
+    for (const table of ["profiles", "branches", "products", "sales", "notifications"] as const) {
       await execute("db-" + table, async () => {
         const result = await supabase.from(table).select("id", { count: "exact", head: true }).limit(1);
         const state = classifyDatabaseProbe(result.error);
