@@ -45,3 +45,20 @@ export function summarizeWorkflowJobs(jobs) {
   }
   return counts;
 }
+
+/**
+ * Progress counts only executable checks. Unsupported checks (not_run) are
+ * excluded from the denominator; cancelled checks are resolved but not passed.
+ */
+export function calculateAuditProgress(results) {
+  const list = Array.isArray(results) ? results : [];
+  const eligible = list.filter((item) => item.state !== "not_run");
+  const resolved = eligible.filter((item) =>
+    ["passed", "warning", "failed", "cancelled"].includes(item.state),
+  ).length;
+  return {
+    eligible: eligible.length,
+    resolved,
+    percent: eligible.length ? Math.round((resolved / eligible.length) * 100) : 0,
+  };
+}
