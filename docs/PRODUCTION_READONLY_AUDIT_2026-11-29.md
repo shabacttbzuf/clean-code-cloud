@@ -13,6 +13,8 @@
 | جداول schema public | 56 |
 | الجداول التي عليها RLS | 56 |
 | سياسات RLS في public | 564 |
+| سياسات anon في public | 0 |
+| سياسات restrictive الموجهة إلى authenticated | 308 |
 | دوال SECURITY DEFINER في public | 12 |
 | دوال public SECURITY DEFINER قابلة للتنفيذ من anon | 0 |
 | دوال public SECURITY DEFINER قابلة للتنفيذ من authenticated | 0 |
@@ -36,7 +38,7 @@
 | anon: INSERT على public.payroll_runs | ممنوح |
 | anon: UPDATE على public.payroll_items | ممنوح |
 
-وجود RLS لا يلغي ضرورة إزالة الامتيازات المباشرة غير المطلوبة. لا توجد سياسات anon على الجداول المذكورة في الفحص السابق، ولذلك لا يعني المنح وحده أن anon يستطيع تجاوز RLS؛ لكنه يظل انحرافاً عن مبدأ أقل الامتيازات ويجب إزالته.
+وجود RLS لا يلغي ضرورة إزالة الامتيازات المباشرة غير المطلوبة. لا توجد أي سياسة موجهة إلى anon في public (0)، وRLS مفعّل على الجداول الـ56؛ لذلك لا يعني المنح وحده أن anon يستطيع تجاوز RLS. لكنه يظل انحرافاً عن مبدأ أقل الامتيازات ويجب إزالته. كما أن 308 سياسة restrictive للمستخدمين authenticated تعمل كبوابات إضافية؛ وتحذير تعدد السياسات permissive لا يثبت وحده تجاوزاً للصلاحيات.
 
 ### سلامة دفتر المخزون
 - علاقات FK الحية: `inventory.product_id -> products.id ON DELETE CASCADE` و`inventory_transactions.product_id -> products.id ON DELETE CASCADE`.
