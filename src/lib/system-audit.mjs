@@ -26,3 +26,22 @@ export function summarizeAudit(results) {
   return summary;
 }
 export function auditHistoryKey() { return "ras-system-audit-history-v1"; }
+
+export function classifyWorkflowRun(run) {
+  if (!run || typeof run !== "object") return "warning";
+  if (run.status !== "completed") return "warning";
+  if (run.conclusion === "success") return "passed";
+  if (["failure", "timed_out", "action_required"].includes(run.conclusion)) return "failed";
+  return "warning";
+}
+export function summarizeWorkflowJobs(jobs) {
+  const list = Array.isArray(jobs) ? jobs : [];
+  const counts = { total: list.length, success: 0, failed: 0, running: 0, skipped: 0 };
+  for (const job of list) {
+    if (job.conclusion === "success") counts.success++;
+    else if (["failure", "timed_out", "cancelled"].includes(job.conclusion)) counts.failed++;
+    else if (job.status === "in_progress" || job.status === "queued") counts.running++;
+    else if (job.conclusion === "skipped") counts.skipped++;
+  }
+  return counts;
+}
