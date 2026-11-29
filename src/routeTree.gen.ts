@@ -34,6 +34,7 @@ import { Route as AuthenticatedKitchenRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedLoginHistoryRouteImport } from './routes/_authenticated/login-history'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedSupportRouteImport } from './routes/_authenticated/support'
+import { Route as AuthenticatedSystemAuditRouteImport } from './routes/_authenticated/system-audit'
 import { Route as AuthenticatedOwnerCenterRouteImport } from './routes/_authenticated/owner-center'
 import { Route as AuthenticatedPosRouteImport } from './routes/_authenticated/pos'
 import { Route as AuthenticatedProductsRouteImport } from './routes/_authenticated/products'
@@ -188,6 +189,11 @@ const AuthenticatedSupportRoute = AuthenticatedSupportRouteImport.update({
   path: '/support',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedSystemAuditRoute = AuthenticatedSystemAuditRouteImport.update({
+  id: '/system-audit',
+  path: '/system-audit',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedOwnerCenterRoute =
   AuthenticatedOwnerCenterRouteImport.update({
     id: '/owner-center',
@@ -337,6 +343,8 @@ export interface FileRoutesByFullPath {
   '/login-history': typeof AuthenticatedLoginHistoryRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/support': typeof AuthenticatedSupportRoute
+  '/system-audit': typeof AuthenticatedSystemAuditRoute
+  '/system-audit': typeof AuthenticatedSystemAuditRoute
   '/owner-center': typeof AuthenticatedOwnerCenterRoute
   '/pos': typeof AuthenticatedPosRoute
   '/products': typeof AuthenticatedProductsRoute
@@ -434,6 +442,7 @@ export interface FileRoutesById {
   '/_authenticated/login-history': typeof AuthenticatedLoginHistoryRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/support': typeof AuthenticatedSupportRoute
+  '/_authenticated/system-audit': typeof AuthenticatedSystemAuditRoute
   '/_authenticated/owner-center': typeof AuthenticatedOwnerCenterRoute
   '/_authenticated/pos': typeof AuthenticatedPosRoute
   '/_authenticated/products': typeof AuthenticatedProductsRoute
@@ -485,6 +494,8 @@ export interface FileRouteTypes {
     | '/login-history'
     | '/notifications'
     | '/support'
+    | '/system-audit'
+    | '/system-audit'
     | '/owner-center'
     | '/pos'
     | '/products'
@@ -581,6 +592,7 @@ export interface FileRouteTypes {
     | '/_authenticated/login-history'
     | '/_authenticated/notifications'
     | '/_authenticated/support'
+    | '/_authenticated/system-audit'
     | '/_authenticated/owner-center'
     | '/_authenticated/pos'
     | '/_authenticated/products'
@@ -761,6 +773,13 @@ declare module '@tanstack/react-router' {
       path: '/support'
       fullPath: '/support'
       preLoaderRoute: typeof AuthenticatedSupportRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/system-audit': {
+      id: '/_authenticated/system-audit'
+      path: '/system-audit'
+      fullPath: '/system-audit'
+      preLoaderRoute: typeof AuthenticatedSystemAuditRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/owner-center': {
@@ -991,6 +1010,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedLoginHistoryRoute: AuthenticatedLoginHistoryRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedSupportRoute: AuthenticatedSupportRoute,
+  AuthenticatedSystemAuditRoute: AuthenticatedSystemAuditRoute,
   AuthenticatedOwnerCenterRoute: AuthenticatedOwnerCenterRoute,
   AuthenticatedPosRoute: AuthenticatedPosRoute,
   AuthenticatedProductsRoute: AuthenticatedProductsRoute,
