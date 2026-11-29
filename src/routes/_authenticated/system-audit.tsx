@@ -10,7 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
 import { useSuperOwner } from "@/hooks/use-super-owner";
-import { auditHistoryKey, classifyDatabaseProbe, classifyWorkflowRun, safeAuditError, summarizeAudit, summarizeWorkflowJobs } from "@/lib/system-audit.mjs";
+import { auditHistoryKey, calculateAuditProgress, classifyDatabaseProbe, classifyWorkflowRun, safeAuditError, summarizeAudit, summarizeWorkflowJobs } from "@/lib/system-audit.mjs";
 
 export const Route = createFileRoute("/_authenticated/system-audit")({ component: SystemAuditPage });
 type State = "pending" | "running" | "passed" | "warning" | "failed" | "not_run" | "cancelled";
@@ -49,8 +49,9 @@ function SystemAuditPage() {
   });
   const cancelRef = useRef(false);
   const summary = useMemo(() => summarizeAudit(items.filter((item) => item.state !== "pending" && item.state !== "running")), [items]);
-  const completed = startedAt ? items.filter((item) => !["pending", "running"].includes(item.state)).length : 0;
-  const progress = Math.round(completed / items.length * 100);
+  const progressStats = calculateAuditProgress(items);
+  const completed = startedAt ? progressStats.resolved : 0;
+  const progress = startedAt ? progressStats.percent : 0;
   const activeItem = items.find((item) => item.state === "running");
   const overallLabel = summary.overall === "passed" ? "كل الفحوص المنفذة نجحت" : summary.overall === "failed" ? "توجد اختبارات فاشلة" : summary.overall === "partial" ? "النتيجة جزئية — توجد تحذيرات أو فحوص لم تنفذ" : "لم تكتمل دورة فحص بعد";
   const update = (id: string, patch: Partial<Item>) => setItems((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
@@ -152,7 +153,7 @@ function SystemAuditPage() {
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">تحذير / فشل</p><div className="mt-2 text-3xl font-bold text-amber-600">{summary.warning + summary.failed}</div></CardContent></Card>
       <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">لم يُفحص</p><div className="mt-2 text-3xl font-bold">{items.filter((item) => item.state === "not_run").length}</div></CardContent></Card>
     </div>
-    <Card><CardHeader><CardTitle>تقدم الفحص</CardTitle><CardDescription>{running ? "المرحلة الحالية: " + (activeItem?.title || "تهيئة الفحص") : finishedAt ? overallLabel + " · " + new Date(finishedAt).toLocaleString("ar-YE") : "لم يبدأ الفحص بعد."}</CardDescription></CardHeader><CardContent className="space-y-2"><Progress value={progress} /><div className="flex justify-between text-xs text-muted-foreground"><span>{completed} من {items.length} اختباراً محسوباً</span><span>{progress}%</span></div>{startedAt && <p className="text-xs text-muted-foreground"><Clock3 className="ml-1 inline h-3 w-3" />بدأ: {new Date(startedAt).toLocaleString("ar-YE")}</p>}</CardContent></Card>
+    <Card><CardHeader><CardTitle>تقدم الفحص</CardTitle><CardDescription>{running ? "المرحلة الحالية: " + (activeItem?.title || "تهيئة الفحص") : finishedAt ? overallLabel + " · " + new Date(finishedAt).toLocaleString("ar-YE") : "لم يبدأ الفحص بعد."}</CardDescription></CardHeader><CardContent className="space-y-2"><Progress value={progress} /><div className="flex justify-between text-xs text-muted-foreground"><span>{completed} من {progressStats.eligible} اختباراً قابلاً للتنفيذ</span><span>{progress}%</span></div>{startedAt && <p className="text-xs text-muted-foreground"><Clock3 className="ml-1 inline h-3 w-3" />بدأ: {new Date(startedAt).toLocaleString("ar-YE")}</p>}</CardContent></Card>
     {groups.map((group) => <section key={group} className="space-y-3"><h2 className="text-lg font-bold">{group}</h2><div className="grid gap-3 lg:grid-cols-2">{items.filter((item) => item.group === group).map((item) => <Card key={item.id}><CardContent className="flex items-start gap-3 p-4"><Icon state={item.state} /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{item.title}</h3><Badge variant={item.state === "passed" ? "default" : item.state === "failed" ? "destructive" : "secondary"}>{labels[item.state]}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{item.description}</p><p className="mt-2 text-sm">{item.detail}</p>{item.checkedAt && <p className="mt-2 text-[11px] text-muted-foreground">{new Date(item.checkedAt).toLocaleTimeString("ar-YE")} · {item.durationMs || 0} ms</p>}</div></CardContent></Card>)}</div></section>)}
     <Card><CardHeader><CardTitle>سجل الفحوصات على هذا المتصفح</CardTitle><CardDescription>ملخصات محلية لهذا المتصفح فقط؛ ليست سجلاً مركزياً ولا بديلاً عن سجل التدقيق الخادمي.</CardDescription></CardHeader><CardContent>{history.length ? <div className="space-y-2">{history.map((entry) => <div key={entry.id} className="flex flex-wrap justify-between gap-2 rounded-lg border p-3 text-sm"><span>{new Date(entry.at).toLocaleString("ar-YE")}</span><span>نجاح {entry.summary.passed} · تحذير {entry.summary.warning} · فشل {entry.summary.failed} · لم يفحص {entry.summary.notRun}</span></div>)}</div> : <p className="text-sm text-muted-foreground">لا توجد دورات محفوظة بعد.</p>}</CardContent></Card>
     <Card className="border-amber-500/30 bg-amber-500/5"><CardContent className="flex gap-3 p-4 text-sm"><AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" /><p>لا ينفذ هذا الإصدار إصلاحات تلقائية أو كتابة لقاعدة البيانات. فحص كتالوج PostgreSQL وRLS وTypeScript والبناء والاختبارات المالية يتطلب مشغلاً خادمياً وCI بصلاحيات محدودة؛ يمنع وضع service_role أو أسرار GitHub في المتصفح.</p></CardContent></Card>
