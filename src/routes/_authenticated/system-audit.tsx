@@ -1,0 +1,131 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { Activity, AlertTriangle, CheckCircle2, CircleStop, Clock3, Download, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import { toast } from "sonner";
+import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
+import { supabase } from "@/integrations/supabase/client";
+import { useActiveTenant } from "@/hooks/use-active-tenant";
+import { useSuperOwner } from "@/hooks/use-super-owner";
+import { auditHistoryKey, classifyDatabaseProbe, safeAuditError, summarizeAudit } from "@/lib/system-audit.mjs";
+
+export const Route = createFileRoute("/_authenticated/system-audit")({ component: SystemAuditPage });
+type State = "pending" | "running" | "passed" | "warning" | "failed" | "not_run" | "cancelled";
+type Item = { id: string; group: string; title: string; description: string; state: State; detail: string; checkedAt?: string; durationMs?: number };
+const definitions: Item[] = [
+  { id: "session", group: "المصادقة", title: "جلسة المستخدم", description: "التحقق من جلسة Supabase ومطابقة المستخدم.", state: "pending", detail: "لم يبدأ الفحص." },
+  { id: "permission", group: "الأمان", title: "صلاحية التدقيق", description: "التحقق من audit.view عبر RPC الخادم.", state: "pending", detail: "لم يبدأ الفحص." },
+  ...(["profiles", "branches", "products", "sales", "notifications"] as const).map((table) => ({ id: "db-" + table, group: "قاعدة البيانات", title: "جدول " + table, description: "استعلام HEAD للقراءة فقط، دون تنزيل سجلات.", state: "pending" as State, detail: "لم يبدأ الفحص." })),
+  { id: "network", group: "الاتصال", title: "اتصال المتصفح", description: "حالة الشبكة التي يبلغ عنها المتصفح.", state: "pending", detail: "لم يبدأ الفحص." },
+  { id: "pwa", group: "Offline First", title: "Service Worker", description: "التحقق من دعم المتصفح والتسجيل.", state: "pending", detail: "لم يبدأ الفحص." },
+  { id: "code", group: "الأكواد", title: "TypeScript وLint والاعتماديات والبناء", description: "يتطلب مشغل CI موثوقاً؛ لا يمكن تشغيله بأمان من المتصفح.", state: "not_run", detail: "غير منفذ: يلزم ربطه بمشغل CI." },
+  { id: "catalog", group: "قاعدة البيانات", title: "مخطط PostgreSQL وRLS والدوال", description: "يتطلب وصولاً خادمياً محمياً إلى كتالوجات PostgreSQL.", state: "not_run", detail: "غير منفذ: لا تُكشف مفاتيح الإدارة للمتصفح." },
+  { id: "functions", group: "الخدمات", title: "Edge Functions وRealtime", description: "يتطلب نقاط فحص خادمية واختبارات اشتراك.", state: "not_run", detail: "غير منفذ في هذه المرحلة." },
+  { id: "flows", group: "التكامل الوظيفي", title: "المبيعات والمحاسبة والمخزون والمرتجعات", description: "يتطلب بيئة اختبار معزولة وبيانات اصطناعية.", state: "not_run", detail: "لم تُنفذ عمليات اختبار على بيانات الإنتاج." },
+  { id: "e2e", group: "الواجهة", title: "اختبار الصفحات والأزرار", description: "يتطلب مشغل Playwright وحسابات اختبار.", state: "not_run", detail: "لم ينفذ اختبار متصفح آلي من هذه الشاشة." },
+  { id: "performance", group: "الأداء", title: "قياس الأداء والاستعلامات", description: "يتطلب قياساً خادمياً وأدوات مراقبة.", state: "not_run", detail: "غير منفذ في هذه المرحلة." },
+];
+const labels: Record<State, string> = { pending: "بانتظار الفحص", running: "جارٍ الفحص", passed: "سليم", warning: "تحذير", failed: "فشل", not_run: "لم يُفحص", cancelled: "أُلغي" };
+function Icon({ state }: { state: State }) {
+  if (state === "passed") return <CheckCircle2 className="h-5 w-5 text-emerald-600" />;
+  if (state === "failed") return <XCircle className="h-5 w-5 text-destructive" />;
+  if (state === "warning" || state === "not_run") return <AlertTriangle className="h-5 w-5 text-amber-600" />;
+  if (state === "running") return <RefreshCw className="h-5 w-5 animate-spin text-primary" />;
+  return <Activity className="h-5 w-5 text-muted-foreground" />;
+}
+function SystemAuditPage() {
+  const { tenantId, userId } = useActiveTenant();
+  const { isSuperOwner } = useSuperOwner();
+  const [items, setItems] = useState<Item[]>(definitions);
+  const [running, setRunning] = useState(false);
+  const [startedAt, setStartedAt] = useState<string | null>(null);
+  const [finishedAt, setFinishedAt] = useState<string | null>(null);
+  const [history, setHistory] = useState<Array<{ id: string; at: string; summary: ReturnType<typeof summarizeAudit> }>>(() => {
+    try { return JSON.parse(window.localStorage.getItem(auditHistoryKey()) || "[]").slice(0, 8); } catch { return []; }
+  });
+  const cancelRef = useRef(false);
+  const summary = useMemo(() => summarizeAudit(items.filter((item) => item.state !== "pending" && item.state !== "running")), [items]);
+  const completed = items.filter((item) => !["pending", "running", "not_run"].includes(item.state)).length;
+  const progress = Math.round(completed / items.length * 100);
+  const update = (id: string, patch: Partial<Item>) => setItems((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
+
+  const runAudit = useCallback(async () => {
+    if (running || !tenantId || !userId) return;
+    cancelRef.current = false;
+    setRunning(true); setStartedAt(new Date().toISOString()); setFinishedAt(null);
+    setItems(definitions.map((item) => ({ ...item, state: item.state === "not_run" ? "not_run" : "pending", detail: item.state === "not_run" ? item.detail : "بانتظار تنفيذ الاختبار." })));
+    const execute = async (id: string, task: () => Promise<{ state: State; detail: string }>) => {
+      if (cancelRef.current) return;
+      update(id, { state: "running", detail: "جارٍ تنفيذ الاختبار..." });
+      const start = performance.now();
+      try { const result = await task(); update(id, { ...result, checkedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - start) }); }
+      catch (error) { const safe = safeAuditError(error); update(id, { state: "warning", detail: "تعذر تأكيد النتيجة (" + safe.code + "): " + safe.message, checkedAt: new Date().toISOString(), durationMs: Math.round(performance.now() - start) }); }
+    };
+    await execute("session", async () => {
+      const results = await Promise.all([supabase.auth.getSession(), supabase.auth.getUser()]);
+      const session = results[0], user = results[1];
+      if (session.error || user.error || !session.data.session?.user || user.data.user?.id !== userId) return { state: "failed", detail: "الجلسة غير متاحة أو لا تطابق المستخدم الحالي." };
+      return { state: "passed", detail: "الجلسة صالحة والمستخدم مطابق." };
+    });
+    await execute("permission", async () => {
+      const { data, error } = await supabase.rpc("get_my_permissions", { _tenant_id: tenantId });
+      if (error) return { state: "warning", detail: "تعذر تأكيد الصلاحية: " + safeAuditError(error).message };
+      const permissions = (data ?? []) as string[];
+      return isSuperOwner || permissions.includes("audit.view") ? { state: "passed", detail: "تم تأكيد audit.view أو حالة Super Owner." } : { state: "failed", detail: "لم تُرجع خدمة الصلاحيات audit.view." };
+    });
+    for (const table of ["profiles", "branches", "products", "sales", "notifications"]) {
+      await execute("db-" + table, async () => {
+        const result = await supabase.from(table).select("id", { count: "exact", head: true }).limit(1);
+        const state = classifyDatabaseProbe(result.error);
+        if (state === "passed") return { state, detail: "استجاب الجدول لاستعلام HEAD. السجلات المرئية وفق RLS: " + (result.count ?? "غير متاح") + "." };
+        if (state === "failed") return { state, detail: "الجدول أو العمود المتوقع غير متاح (" + safeAuditError(result.error).code + ")." };
+        return { state, detail: "تعذر تأكيد القراءة أو الاتصال (" + safeAuditError(result.error).code + ")؛ لا يثبت ذلك فساد البيانات." };
+      });
+    }
+    await execute("network", async () => navigator.onLine ? { state: "passed", detail: "المتصفح يعلن توفر الشبكة؛ لا يثبت ذلك توفر كل الخدمات." } : { state: "warning", detail: "المتصفح يعلن انقطاع الشبكة." });
+    await execute("pwa", async () => {
+      if (!("serviceWorker" in navigator)) return { state: "warning", detail: "المتصفح لا يدعم Service Worker." };
+      const registration = await navigator.serviceWorker.getRegistration();
+      return registration ? { state: "passed", detail: "يوجد Service Worker مسجل." } : { state: "warning", detail: "لا يوجد Service Worker مسجل لهذا النطاق." };
+    });
+    if (cancelRef.current) setItems((current) => current.map((item) => item.state === "pending" ? { ...item, state: "cancelled", detail: "أوقف الفحص قبل تنفيذ هذا الاختبار." } : item));
+    const end = new Date().toISOString();
+    setFinishedAt(end); setRunning(false);
+    setItems((current) => {
+      const report = summarizeAudit(current);
+      const entry = { id: "audit-" + Date.now(), at: end, summary: report };
+      setHistory((previous) => { const next = [entry, ...previous].slice(0, 8); try { window.localStorage.setItem(auditHistoryKey(), JSON.stringify(next)); } catch { /* storage optional */ } return next; });
+      return current;
+    });
+    toast.success("اكتملت دورة الفحص المتاحة من المتصفح.");
+  }, [running, tenantId, userId, isSuperOwner]);
+
+  const exportReport = () => {
+    const rows = [["المعرف", "المجموعة", "الفحص", "الحالة", "التفاصيل", "وقت الفحص", "المدة ms"], ...items.map((item) => [item.id, item.group, item.title, labels[item.state], item.detail, item.checkedAt || "", String(item.durationMs || "")])];
+    const csv = "\uFEFF" + rows.map((row) => row.map((value) => '"' + String(value).replace(/"/g, '""') + '"').join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a"); anchor.href = url; anchor.download = "system-audit-" + new Date().toISOString().slice(0, 10) + ".csv"; anchor.click(); URL.revokeObjectURL(url);
+  };
+  const groups = useMemo(() => Array.from(new Set(items.map((item) => item.group))), [items]);
+
+  return <div className="space-y-6" dir="rtl">
+    <PageHeader title="مركز فحص وصحة النظام" subtitle="فحوصات فعلية آمنة للقراءة فقط، مع توضيح صريح لما لم يُفحص بعد." />
+    <Card className="border-primary/20 bg-gradient-to-l from-primary/5 to-card"><CardContent className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+      <div className="flex items-start gap-3"><span className="grid h-12 w-12 place-items-center rounded-xl bg-primary/10 text-primary"><ShieldCheck className="h-6 w-6" /></span><div><h2 className="font-bold">الفحص الهندسي الشامل</h2><p className="mt-1 text-sm text-muted-foreground">يشمل حالياً الجلسة والصلاحيات واتصال جداول أساسية وحالة PWA. بقية المحركات تظهر كغير منفذة حتى ربط مشغل خادمي آمن.</p></div></div>
+      <div className="flex flex-wrap gap-2"><Button onClick={() => void runAudit()} disabled={running || !tenantId || !userId}><RefreshCw className="ml-2 h-4 w-4" />{running ? "الفحص جارٍ..." : "بدء الفحص الشامل"}</Button><Button variant="outline" onClick={() => { cancelRef.current = true; }} disabled={!running}><CircleStop className="ml-2 h-4 w-4" />إيقاف آمن</Button><Button variant="outline" onClick={exportReport} disabled={!finishedAt}><Download className="ml-2 h-4 w-4" />تصدير CSV</Button></div>
+    </CardContent></Card>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">نسبة نجاح المنفذ</p><div className="mt-2 text-3xl font-bold">{summary.score}%</div></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">ناجح</p><div className="mt-2 text-3xl font-bold text-emerald-600">{summary.passed}</div></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">تحذير / فشل</p><div className="mt-2 text-3xl font-bold text-amber-600">{summary.warning + summary.failed}</div></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">لم يُفحص</p><div className="mt-2 text-3xl font-bold">{items.filter((item) => item.state === "not_run").length}</div></CardContent></Card>
+    </div>
+    <Card><CardHeader><CardTitle>تقدم الفحص</CardTitle><CardDescription>{running ? "تنفيذ متتابع لتقليل الضغط على قاعدة البيانات." : finishedAt ? "اكتملت الدورة: " + new Date(finishedAt).toLocaleString("ar-YE") : "لم يبدأ الفحص بعد."}</CardDescription></CardHeader><CardContent className="space-y-2"><Progress value={progress} /><div className="flex justify-between text-xs text-muted-foreground"><span>{completed} من {items.length} اختباراً محسوباً</span><span>{progress}%</span></div>{startedAt && <p className="text-xs text-muted-foreground"><Clock3 className="ml-1 inline h-3 w-3" />بدأ: {new Date(startedAt).toLocaleString("ar-YE")}</p>}</CardContent></Card>
+    {groups.map((group) => <section key={group} className="space-y-3"><h2 className="text-lg font-bold">{group}</h2><div className="grid gap-3 lg:grid-cols-2">{items.filter((item) => item.group === group).map((item) => <Card key={item.id}><CardContent className="flex items-start gap-3 p-4"><Icon state={item.state} /><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-semibold">{item.title}</h3><Badge variant={item.state === "passed" ? "default" : item.state === "failed" ? "destructive" : "secondary"}>{labels[item.state]}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{item.description}</p><p className="mt-2 text-sm">{item.detail}</p>{item.checkedAt && <p className="mt-2 text-[11px] text-muted-foreground">{new Date(item.checkedAt).toLocaleTimeString("ar-YE")} · {item.durationMs || 0} ms</p>}</div></CardContent></Card>)}</div></section>)}
+    <Card><CardHeader><CardTitle>سجل الفحوصات على هذا المتصفح</CardTitle><CardDescription>ملخصات محلية لهذا المتصفح فقط؛ ليست سجلاً مركزياً ولا بديلاً عن سجل التدقيق الخادمي.</CardDescription></CardHeader><CardContent>{history.length ? <div className="space-y-2">{history.map((entry) => <div key={entry.id} className="flex flex-wrap justify-between gap-2 rounded-lg border p-3 text-sm"><span>{new Date(entry.at).toLocaleString("ar-YE")}</span><span>نجاح {entry.summary.passed} · تحذير {entry.summary.warning} · فشل {entry.summary.failed} · لم يفحص {entry.summary.notRun}</span></div>)}</div> : <p className="text-sm text-muted-foreground">لا توجد دورات محفوظة بعد.</p>}</CardContent></Card>
+    <Card className="border-amber-500/30 bg-amber-500/5"><CardContent className="flex gap-3 p-4 text-sm"><AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" /><p>لا ينفذ هذا الإصدار إصلاحات تلقائية أو كتابة لقاعدة البيانات. فحص كتالوج PostgreSQL وRLS وTypeScript والبناء والاختبارات المالية يتطلب مشغلاً خادمياً وCI بصلاحيات محدودة؛ يمنع وضع service_role أو أسرار GitHub في المتصفح.</p></CardContent></Card>
+  </div>;
+}
