@@ -43,7 +43,11 @@ export const runMonthlyPayroll = createServerFn({ method: "POST" })
     const isBranchBound =
       (actorMemberships ?? []).length > 0 &&
       (actorMemberships ?? []).every((membership: { branch_id: string | null }) => membership.branch_id !== null);
-    if (isBranchBound && (!data.branch_id || !actorBranchIds.includes(data.branch_id))) {
+    const { data: isSuperOwner, error: superOwnerError } = await supabase.rpc("is_super_owner", {
+      _user_id: context.userId,
+    });
+    if (superOwnerError) throw new Error(superOwnerError.message);
+    if (isSuperOwner !== true && isBranchBound && (!data.branch_id || !actorBranchIds.includes(data.branch_id))) {
       throw new Error("لا يمكن تشغيل الرواتب خارج الفرع المصرح به.");
     }
 
