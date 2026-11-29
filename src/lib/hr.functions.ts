@@ -28,6 +28,25 @@ export const runMonthlyPayroll = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "payroll.run");
     const supabase = context.supabase;
+
+    // A branch-bound member must not bypass the UI and request a tenant-wide
+    // payroll run (branch_id = null) or another branch through a direct call.
+    const { data: actorMemberships, error: membershipError } = await supabase
+      .from("user_roles")
+      .select("branch_id")
+      .eq("user_id", context.userId)
+      .eq("tenant_id", data.tenant_id);
+    if (membershipError) throw new Error(membershipError.message);
+    const actorBranchIds = (actorMemberships ?? [])
+      .map((membership: { branch_id: string | null }) => membership.branch_id)
+      .filter((branchId: string | null): branchId is string => branchId !== null);
+    const isBranchBound =
+      (actorMemberships ?? []).length > 0 &&
+      (actorMemberships ?? []).every((membership: { branch_id: string | null }) => membership.branch_id !== null);
+    if (isBranchBound && (!data.branch_id || !actorBranchIds.includes(data.branch_id))) {
+      throw new Error("لا يمكن تشغيل الرواتب خارج الفرع المصرح به.");
+    }
+
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
 
     // Reject if a run already exists
