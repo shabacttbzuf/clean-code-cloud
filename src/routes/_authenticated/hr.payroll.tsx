@@ -82,26 +82,26 @@ function PayrollPage() {
 
   const run = useMutation({
     mutationFn: () => { if (!canRunPayroll) throw new Error("لا تملك صلاحية تشغيل الرواتب."); return runFn({ data: { tenant_id: tenantId!, branch_id: activeBranchId, month, year } }); },
-    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["payroll-runs", tenantId] }); toast.success(`تم إنشاء الدورة لـ ${r.employees_count} موظف`); setOpen(false); },
+    onSuccess: (r) => { qc.invalidateQueries({ queryKey: ["payroll-runs"] }); toast.success(`تم إنشاء الدورة لـ ${r.employees_count} موظف`); setOpen(false); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل"),
   });
 
   const approve = useMutation({
     mutationFn: (id: string) => { if (!canApprovePayroll) throw new Error("لا تملك صلاحية اعتماد الرواتب."); return approveFn({ data: { id, tenant_id: tenantId! } }); },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-runs", tenantId] }); toast.success("تم الاعتماد"); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-runs"] }); toast.success("تم الاعتماد"); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل"),
   });
 
   const pay = useMutation({
     mutationFn: (id: string) => { if (!canApprovePayroll) throw new Error("لا تملك صلاحية تسجيل دفع الرواتب."); return payFn({ data: { id, tenant_id: tenantId! } }); },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-runs", tenantId] }); toast.success("تم تسجيل الدفع"); },
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-runs"] }); toast.success("تم تسجيل الدفع"); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل"),
   });
 
   const reject = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => { if (!canApprovePayroll) throw new Error("لا تملك صلاحية رفض دورة الرواتب."); return rejectFn({ data: { id, tenant_id: tenantId!, reason } }); },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["payroll-runs", tenantId] });
+      qc.invalidateQueries({ queryKey: ["payroll-runs"] });
       toast.success("تم رفض الدورة — يمكن إعادة تشغيلها");
       setRejecting(null); setRejectReason("");
     },
