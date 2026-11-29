@@ -150,7 +150,9 @@ export async function downloadInvoicePDF(data: InvoiceData) {
   a.href = url;
   a.download = `invoice-${data.invoice_no}.pdf`;
   a.click();
-  URL.revokeObjectURL(url);
+  // Browsers may consume the blob asynchronously after the synthetic click.
+  // Keep the object URL alive long enough for the download to start.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 const paymentAr: Record<string, string> = {
