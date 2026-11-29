@@ -40,7 +40,7 @@ function CashSessionsPage() {
   const [closingCash, setClosingCash] = useState("0");
 
   const sessions = useQuery({
-    queryKey: ["cash-sessions", tenantId, membership?.company_id, membership?.branch_id, isSuperOwner],
+    queryKey: ["cash-sessions", tenantId, userId, membership?.company_id, membership?.branch_id, isSuperOwner],
     queryFn: async () => {
       let query = supabase.from("cash_sessions")
         .select("*")
@@ -74,7 +74,7 @@ function CashSessionsPage() {
 
   // Preload expected cash when opening dialog
   const expectedCashQuery = useQuery({
-    queryKey: ["session-expected-cash", closingId?.id],
+    queryKey: ["session-expected-cash", tenantId, userId, membership?.company_id, membership?.branch_id, closingId?.id],
     queryFn: async (): Promise<number> => {
       if (!closingId) return 0;
       const salesResult = await supabase
