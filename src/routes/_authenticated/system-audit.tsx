@@ -10,7 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
 import { useSuperOwner } from "@/hooks/use-super-owner";
-import { auditHistoryKey, classifyDatabaseProbe, safeAuditError, summarizeAudit } from "@/lib/system-audit.mjs";
+import { auditHistoryKey, classifyDatabaseProbe, classifyWorkflowRun, safeAuditError, summarizeAudit, summarizeWorkflowJobs } from "@/lib/system-audit.mjs";
 
 export const Route = createFileRoute("/_authenticated/system-audit")({ component: SystemAuditPage });
 type State = "pending" | "running" | "passed" | "warning" | "failed" | "not_run" | "cancelled";
@@ -21,6 +21,7 @@ const definitions: Item[] = [
   ...(["profiles", "branches", "products", "sales", "notifications"] as const).map((table) => ({ id: "db-" + table, group: "قاعدة البيانات", title: "جدول " + table, description: "استعلام HEAD للقراءة فقط، دون تنزيل سجلات.", state: "pending" as State, detail: "لم يبدأ الفحص." })),
   { id: "network", group: "الاتصال", title: "اتصال المتصفح", description: "حالة الشبكة التي يبلغ عنها المتصفح.", state: "pending", detail: "لم يبدأ الفحص." },
   { id: "pwa", group: "Offline First", title: "Service Worker", description: "التحقق من دعم المتصفح والتسجيل.", state: "pending", detail: "لم يبدأ الفحص." },
+  { id: "ci", group: "الاختبارات والنشر", title: "نتيجة GitHub Actions", description: "قراءة آخر تشغيل CI للفرع الرئيسي، مع حالة الوظائف والاختبارات والبناء وترحيلات قاعدة الاختبار.", state: "pending", detail: "لم يبدأ الفحص." },
   { id: "code", group: "الأكواد", title: "TypeScript وLint والاعتماديات والبناء", description: "يتطلب مشغل CI موثوقاً؛ لا يمكن تشغيله بأمان من المتصفح.", state: "not_run", detail: "غير منفذ: يلزم ربطه بمشغل CI." },
   { id: "catalog", group: "قاعدة البيانات", title: "مخطط PostgreSQL وRLS والدوال", description: "يتطلب وصولاً خادمياً محمياً إلى كتالوجات PostgreSQL.", state: "not_run", detail: "غير منفذ: لا تُكشف مفاتيح الإدارة للمتصفح." },
   { id: "functions", group: "الخدمات", title: "Edge Functions وRealtime", description: "يتطلب نقاط فحص خادمية واختبارات اشتراك.", state: "not_run", detail: "غير منفذ في هذه المرحلة." },
@@ -87,6 +88,27 @@ function SystemAuditPage() {
         return { state, detail: "تعذر تأكيد القراءة أو الاتصال (" + safeAuditError(result.error).code + ")؛ لا يثبت ذلك فساد البيانات." };
       });
     }
+    await execute("ci", async () => {
+      const response = await fetch("https://api.github.com/repos/shabacttbzuf/clean-code-cloud/actions/runs?branch=main&per_page=1", {
+        headers: { Accept: "application/vnd.github+json" }, cache: "no-store", signal: AbortSignal.timeout(12000),
+      });
+      if (!response.ok) return { state: "warning", detail: "تعذر قراءة GitHub Actions (HTTP " + response.status + "). لا يعني ذلك نجاح الاختبارات أو فشلها." };
+      const payload = await response.json();
+      const run = payload.workflow_runs?.[0];
+      if (!run) return { state: "warning", detail: "لا يوجد تشغيل CI مسجل للفرع main." };
+      const jobsResponse = await fetch("https://api.github.com/repos/shabacttbzuf/clean-code-cloud/actions/runs/" + run.id + "/jobs?per_page=100", {
+        headers: { Accept: "application/vnd.github+json" }, cache: "no-store", signal: AbortSignal.timeout(12000),
+      });
+      const jobsPayload = jobsResponse.ok ? await jobsResponse.json() : { jobs: [] };
+      const counts = summarizeWorkflowJobs(jobsPayload.jobs);
+      const state = classifyWorkflowRun(run);
+      const detail = "الفرع: " + run.head_branch + " · SHA: " + String(run.head_sha || "").slice(0, 12) +
+        " · الحالة: " + run.status + "/" + (run.conclusion || "غير نهائية") +
+        " · الوظائف: " + counts.success + " ناجحة، " + counts.failed + " فاشلة، " + counts.running + " قيد التنفيذ، " + counts.skipped + " متجاوزة." +
+        (jobsResponse.ok ? "" : " تعذر قراءة تفاصيل الوظائف.") +
+        " · " + new Date(run.updated_at || run.created_at).toLocaleString("ar-YE");
+      return { state, detail };
+    });
     await execute("network", async () => navigator.onLine ? { state: "passed", detail: "المتصفح يعلن توفر الشبكة؛ لا يثبت ذلك توفر كل الخدمات." } : { state: "warning", detail: "المتصفح يعلن انقطاع الشبكة." });
     await execute("pwa", async () => {
       if (!("serviceWorker" in navigator)) return { state: "warning", detail: "المتصفح لا يدعم Service Worker." };
