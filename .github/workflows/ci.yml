@@ -29,6 +29,14 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Setup Deno
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
+      - name: Typecheck system health Edge Function
+        run: deno check --no-lock supabase/functions/system-health-audit/index.ts
+
       # Repository-wide lint currently has a documented pre-existing baseline.
       # Keep the existing scoped server lint gate explicit; do not report it as full-project lint.
       - name: Lint changed server modules
