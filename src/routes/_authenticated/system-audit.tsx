@@ -48,7 +48,7 @@ function SystemAuditPage() {
   });
   const cancelRef = useRef(false);
   const summary = useMemo(() => summarizeAudit(items.filter((item) => item.state !== "pending" && item.state !== "running")), [items]);
-  const completed = items.filter((item) => !["pending", "running", "not_run"].includes(item.state)).length;
+  const completed = startedAt ? items.filter((item) => !["pending", "running"].includes(item.state)).length : 0;
   const progress = Math.round(completed / items.length * 100);
   const update = (id: string, patch: Partial<Item>) => setItems((current) => current.map((item) => item.id === id ? { ...item, ...patch } : item));
 
@@ -97,7 +97,12 @@ function SystemAuditPage() {
     setItems((current) => {
       const report = summarizeAudit(current);
       const entry = { id: "audit-" + Date.now(), at: end, summary: report };
-      setHistory((previous) => { const next = [entry, ...previous].slice(0, 8); try { window.localStorage.setItem(auditHistoryKey(), JSON.stringify(next)); } catch { /* storage optional */ } return next; });
+      try {
+        const previous = JSON.parse(window.localStorage.getItem(auditHistoryKey()) || "[]");
+        const next = [entry, ...(Array.isArray(previous) ? previous : [])].slice(0, 8);
+        window.localStorage.setItem(auditHistoryKey(), JSON.stringify(next));
+        window.setTimeout(() => setHistory(next), 0);
+      } catch { /* browser storage may be disabled */ }
       return current;
     });
     toast.success("اكتملت دورة الفحص المتاحة من المتصفح.");
