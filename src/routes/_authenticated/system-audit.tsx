@@ -121,6 +121,7 @@ function SystemAuditPage() {
       const counts = data.summary;
       const checks = Array.isArray(data.checks) ? data.checks : [];
       const missing = checks.filter((item: { http_status?: number | null }) => item.http_status === 404).length;
+      const attention = checks.filter((item: { status?: string }) => item.status !== "reachable").slice(0, 12).map((item: { resource?: string; status?: string; http_status?: number | null }) => (item.resource || "مورد غير معروف") + ": " + (item.status || "unknown") + (item.http_status ? " (HTTP " + item.http_status + ")" : ""));
       const restricted = Number(counts.access_restricted || 0);
       const probeErrors = Number(counts.probe_errors || 0);
       const unavailable = Number(counts.unavailable || 0);
@@ -130,7 +131,8 @@ function SystemAuditPage() {
         " · غير متاح: " + unavailable +
         " · أخطاء اتصال: " + probeErrors +
         (counts.omitted_by_safety_limit ? " · لم يُفحص بسبب حد الأمان: " + counts.omitted_by_safety_limit : "") +
-        ". الفحص يستخدم JWT المستخدم ولا يتجاوز سياسات قاعدة البيانات.";
+        ". الفحص يستخدم JWT المستخدم ولا يتجاوز سياسات قاعدة البيانات." +
+        (attention.length ? " · تفاصيل أولى للمراجعة: " + attention.join("؛ ") : " · لم تظهر موارد تحتاج مراجعة.");
       if (missing) return { state: "failed", detail: detail + " توجد موارد معلنة في OpenAPI لكنها أعادت 404." };
       if (restricted || probeErrors || unavailable || counts.omitted_by_safety_limit) {
         return { state: "warning", detail: detail + " تقييد الوصول قد يكون مقصوداً؛ راجع التفاصيل قبل اعتباره خللاً." };
