@@ -56,9 +56,29 @@ export const runMonthlyPayroll = createServerFn({ method: "POST" })
           membership.branch_id === null,
       );
 
+      const { data: actorProfile, error: profileError } = await supabase
+        .from("profiles")
+        .select("company_id")
+        .eq("id", context.userId)
+        .eq("tenant_id", data.tenant_id)
+        .maybeSingle();
+      if (profileError) throw new Error(profileError.message);
+
+      // A company-wide run (branch_id = null) is valid for a company-scoped
+      // member only when the profile and membership identify the same company.
+      // Employee, attendance, bonus and deduction reads remain RLS-scoped.
+      const hasCompanyWideMembership =
+        actorProfile?.company_id !== null &&
+        actorProfile?.company_id !== undefined &&
+        memberships.some(
+          (membership) =>
+            membership.branch_id === null &&
+            membership.company_id === actorProfile.company_id,
+        );
+
       if (!data.branch_id) {
-        if (!isTenantOwner) {
-          throw new Error("تشغيل الرواتب دون تحديد فرع متاح لمالك المؤسسة فقط.");
+        if (!isTenantOwner && !hasCompanyWideMembership) {
+          throw new Error("لا يمكن تشغيل رواتب دون فرع خارج نطاق الشركة المصرح بها.");
         }
       } else {
         const { data: requestedBranch, error: branchError } = await supabase
