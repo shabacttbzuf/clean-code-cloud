@@ -58,7 +58,7 @@ These are source-level observations, not yet confirmed root causes:
 
 ## Current repair branch status
 
-A dedicated branch `fix/mo-18-bugs-2026-12-01` and draft PR #157 were created from the recorded main baseline. Source-level fixes and regression coverage have been added for the items marked above. CI results are not yet verified. The PR is intentionally draft and must not be merged.
+A dedicated branch `fix/mo-18-bugs-2026-12-01` and draft PR #157 were created from the recorded main baseline. Source-level fixes and regression coverage have been added for the items marked above. The first CI run reached TypeScript and found a typed TanStack Router parameter error in the company detail links; that was corrected by using a parameter reducer. Tests/build/pgTAP were skipped after that typecheck failure. The latest head has not yet received a fresh CI run, so CI remains unverified. The PR is intentionally draft and must not be merged.
 
 The production Supabase project currently reports no development branches. The branch-scope migration is therefore committed only as source; it has not been applied to production or any database. The repository CI workflow is configured to apply migrations and run pgTAP against its own ephemeral local Supabase stack.
 
