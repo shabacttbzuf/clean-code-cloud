@@ -32,7 +32,7 @@ The owner approved using all 18 findings in the cited Mo session as the official
 | MO-05 | Job-title Add remains disabled with no result | Job-title server function / mutation lifecycle | Timeout + visible progress/error added; CI pending |
 | MO-06 | Roles page remains on spinner after requests fail | Tenant bootstrap / roles query error states | Authorization query timeouts + retry/error states added; CI pending |
 | MO-07 | First-restaurant onboarding ends in permission-denied loop | Atomic tenant onboarding / membership bootstrap | Membership refresh added; CI pending |
-| MO-08 | Profile cannot read POS password configured status | POS access status server function / grants | Needs deployed server-function error evidence |
+| MO-08 | Profile cannot read POS password configured status | POS access status server function / grants | Server client now accepts SUPABASE_SECRET_KEY and VITE_SUPABASE_URL fallbacks; Vercel env verification still required |
 | MO-09 | Company View Details appears to open a duplicate list | Company detail route / deployed route manifest | Router Link navigation added; CI pending |
 | MO-10 | Reports excludes general (NULL branch) expenses from all-branches total | Report expense query and aggregation | General-expense query scope corrected; CI pending |
 | MO-11 | Saved expense date displays as previous calendar day | Date-only parsing/formatting | Date-only formatter corrected; regression test added |
