@@ -12,7 +12,7 @@ test("shared tables retain horizontal touch scrolling without removing design ho
   assert.match(table, /data-design-table-container/);
   assert.match(table, /responsive-table-wrap/);
   assert.match(styles, /\[data-design-table-container\], \.responsive-table-wrap/);
-  assert.match(styles, /overscroll-behavior-x:\\s*contain/);
+  assert.match(styles, /overscroll-behavior-x:[ ]*contain/);
 });
 
 test("charts can shrink inside narrow responsive containers", () => {
