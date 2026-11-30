@@ -37,7 +37,7 @@ test("date-only values retain their calendar day in a timezone west of UTC", () 
 });
 
 test("signup confirmation redirects to the current app origin, not localhost", () => {
-  assert.match(auth, /emailRedirectTo:\s*`\$\{window\.location\.origin\}\/dashboard`/);
+  assert.ok(auth.includes('emailRedirectTo: `${window.location.origin}/dashboard`'));
   assert.doesNotMatch(auth, /http:\/\/localhost:3000/);
 });
 
