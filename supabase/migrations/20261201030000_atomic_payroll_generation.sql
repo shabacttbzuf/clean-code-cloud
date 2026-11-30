@@ -230,10 +230,20 @@ BEGIN
     END IF;
 
     v_base_monthly := COALESCE(v_employee.base_salary, 0);
+    IF v_base_monthly::text IN ('NaN', 'Infinity', '-Infinity')
+       OR COALESCE(v_employee.daily_salary::text, '') IN ('NaN', 'Infinity', '-Infinity')
+       OR COALESCE(v_employee.hourly_salary::text, '') IN ('NaN', 'Infinity', '-Infinity')
+       OR COALESCE(v_employee.working_hours_per_day::text, '') IN ('NaN', 'Infinity', '-Infinity') THEN
+      RAISE EXCEPTION 'Non-finite salary configuration for employee %', v_employee.id USING ERRCODE = '22003';
+    END IF;
     v_working_days := GREATEST(1, COALESCE(NULLIF(v_employee.working_days_per_month, 0), 26));
     v_working_hours_per_day := GREATEST(1, COALESCE(NULLIF(v_employee.working_hours_per_day, 0), 8));
     v_daily_rate := COALESCE(NULLIF(v_employee.daily_salary, 0), v_base_monthly / v_working_days);
     v_hourly_rate := COALESCE(NULLIF(v_employee.hourly_salary, 0), v_daily_rate / v_working_hours_per_day);
+    IF v_daily_rate::text IN ('NaN', 'Infinity', '-Infinity')
+       OR v_hourly_rate::text IN ('NaN', 'Infinity', '-Infinity') THEN
+      RAISE EXCEPTION 'Non-finite calculated salary rate for employee %', v_employee.id USING ERRCODE = '22003';
+    END IF;
     v_salary_type := COALESCE(v_employee.salary_type, 'monthly');
 
     v_bonus_ids := ARRAY[]::uuid[];
