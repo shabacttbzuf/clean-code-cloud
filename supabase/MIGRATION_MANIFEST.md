@@ -119,50 +119,39 @@
 113. `supabase/migrations/20261124021000_marketing_campaign_events_fk_indexes.sql`
 114. `supabase/migrations/20261124151227_move_marketing_analytics_to_private_wrappers.sql`
 115. `supabase/migrations/20261125000100_offline_sync_kitchen_idempotency.sql`
+
+ملاحظة تاريخية: أضيفت مجموعة من هذه الترحيلات أولاً على فرع التكامل؛ تمت مصالحة آثارها مع قاعدة الإنتاج بشكل منفصل، ولا يُطبّق أي ملف اعتماداً على الاسم وحده.
+
 116. `supabase/migrations/20261125010000_granular_section_action_permissions.sql`
 117. `supabase/migrations/20261125020000_granular_marketing_rls_alignment.sql`
 118. `supabase/migrations/20261125030000_section_crud_permissions.sql`
 119. `supabase/migrations/20261125060000_audit_history_permission_reads.sql`
 120. `supabase/migrations/20261125070000_private_purchase_rpc_wrappers.sql`
-121. `supabase/migrations/20261130203911_permission_override_target_role_security_gates.sql`
-122. `supabase/migrations/20261125090000_sensitive_action_audit_triggers.sql`
-123. `supabase/migrations/20261130204102_prevent_direct_expense_deletion.sql`
-124. `supabase/migrations/20261125110000_prevent_product_history_deletion.sql`
-125. `supabase/migrations/20261126190000_marketing_ad_spaces_and_branch_targeting.sql`
-126. `supabase/migrations/20261126200000_scope_marketing_analytics_to_branch.sql`
-127. `supabase/migrations/20261126210000_marketing_advertising_foreign_key_indexes.sql`
-128. `supabase/migrations/20261126220000_inventory_adjustment_permission_and_branch_guard.sql`
-
-ملاحظة: أُضيفت هذه الترحيلات بعد ترحيل مزامنة المطبخ غير المتصلة رقم 115 على فرع التكامل. لا تُطبّق على قاعدة الإنتاج قبل مصالحة سجل الترحيلات البعيد ومراجعة خطة الإصدار.
-
-129. `supabase/migrations/20261127010000_fix_promotion_gift_eligibility_and_same_sku.sql`
-
-130. `supabase/migrations/20261127020000_ads_multi_branch_targeting_and_placements.sql`
-131. `supabase/migrations/20261127020001_ads_storage_permission_scope.sql`
-
-132. `supabase/migrations/20261127030000_notification_realtime_publication.sql`
-
-133. `supabase/migrations/20261127040000_low_stock_event_notifications.sql`
-134. `supabase/migrations/20261127040100_hr_leave_event_notifications.sql`
-135. `supabase/migrations/20261127040200_overdue_kitchen_order_notifications.sql`
-136. `supabase/migrations/20261127040300_customer_invoice_event_notifications.sql`
-137. `supabase/migrations/20261127040400_notification_scope_archive_and_missing_sources.sql`
-138. `supabase/migrations/20261127040500_notification_kitchen_ready_actor_safety.sql`
-
-139. `supabase/migrations/20261127050000_redact_customer_notification_payloads.sql`
-
-140. `supabase/migrations/20261128000100_harden_expense_payroll_table_grants.sql`
-
-141. `supabase/migrations/20261128000200_harden_public_api_role_grants.sql`
-
-
-142. `supabase/migrations/20261130194848_optimize_notification_reads_rls_initplan.sql`
+121. `supabase/migrations/20261125090000_sensitive_action_audit_triggers.sql`
+122. `supabase/migrations/20261125110000_prevent_product_history_deletion.sql`
+123. `supabase/migrations/20261126190000_marketing_ad_spaces_and_branch_targeting.sql`
+124. `supabase/migrations/20261126200000_scope_marketing_analytics_to_branch.sql`
+125. `supabase/migrations/20261126210000_marketing_advertising_foreign_key_indexes.sql`
+126. `supabase/migrations/20261126220000_inventory_adjustment_permission_and_branch_guard.sql`
+127. `supabase/migrations/20261127010000_fix_promotion_gift_eligibility_and_same_sku.sql`
+128. `supabase/migrations/20261127020000_ads_multi_branch_targeting_and_placements.sql`
+129. `supabase/migrations/20261127020001_ads_storage_permission_scope.sql`
+130. `supabase/migrations/20261127030000_notification_realtime_publication.sql`
+131. `supabase/migrations/20261127040000_low_stock_event_notifications.sql`
+132. `supabase/migrations/20261127040100_hr_leave_event_notifications.sql`
+133. `supabase/migrations/20261127040200_overdue_kitchen_order_notifications.sql`
+134. `supabase/migrations/20261127040300_customer_invoice_event_notifications.sql`
+135. `supabase/migrations/20261127040400_notification_scope_archive_and_missing_sources.sql`
+136. `supabase/migrations/20261127040500_notification_kitchen_ready_actor_safety.sql`
+137. `supabase/migrations/20261127050000_redact_customer_notification_payloads.sql`
+138. `supabase/migrations/20261128000100_harden_expense_payroll_table_grants.sql`
+139. `supabase/migrations/20261128000200_harden_public_api_role_grants.sql`
+140. `supabase/migrations/20261130194848_optimize_notification_reads_rls_initplan.sql`
+141. `supabase/migrations/20261130203911_permission_override_target_role_security_gates.sql`
+142. `supabase/migrations/20261130204102_prevent_direct_expense_deletion.sql`
 
 **الإجمالي: 142 ترحيلاً.**
 
-ملاحظة مصالحة: اسم ملف ترحيل تحسين سياسات notification_reads يطابق إصدار سجل الإنتاج `20261130194848`، وقد تم التحقق من تطبيقه مرة واحدة على المشروع الحي.
-
-
-ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق على مشروع الإنتاج مرة واحدة بالإصدار 20261130203911، واسم الملف يطابق سجل Supabase.
-
-ترحيل منع الحذف المباشر للمصروفات طُبق على الإنتاج بالإصدار 20261130204102، دون حذف سجلات مالية.
+ملاحظة مصالحة: ترحيل تحسين سياسات notification_reads طُبق مرة واحدة على الإنتاج بالإصدار `20261130194848`.
+ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق مرة واحدة على الإنتاج بالإصدار `20261130203911`.
+ملاحظة مصالحة: ترحيل منع الحذف المباشر للمصروفات طُبق مرة واحدة على الإنتاج بالإصدار `20261130204102`، دون حذف سجلات مالية.
