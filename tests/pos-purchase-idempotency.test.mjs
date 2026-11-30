@@ -33,6 +33,8 @@ test("database idempotency stores unique keys and rejects mismatched request reu
   assert.match(migration, /pg_advisory_xact_lock/);
   assert.match(migration, /trg_guard_sales_idempotency_metadata/);
   assert.match(migration, /trg_guard_purchases_idempotency_metadata/);
+  assert.match(migration, /trg_guard_sales_idempotency_insert/);
+  assert.match(migration, /trg_guard_purchases_idempotency_insert/);
   assert.match(migration, /set_config\(\x27app.idempotency_write\x27, \x27true\x27, true\)/);
   assert.match(migration, /private\.create_pos_order_with_promotion/);
   assert.match(migration, /private\.create_purchase_with_items/);
