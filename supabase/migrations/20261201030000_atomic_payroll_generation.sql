@@ -1,0 +1,461 @@
+-- Generate a payroll run, its items, and bonus/deduction links in one transaction.
+-- The authenticated actor and company/branch scope are revalidated in the database.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION private.run_monthly_payroll(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _month integer,
+  _year integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_actor_company_id uuid;
+  v_branch_company_id uuid;
+  v_is_super_owner boolean := false;
+  v_is_tenant_owner boolean := false;
+  v_start_date date;
+  v_end_date date;
+  v_run_id uuid;
+  v_employee record;
+  v_bonus record;
+  v_deduction record;
+  v_attendance record;
+  v_existing_created_by uuid;
+  v_item_id uuid;
+  v_bonus_ids uuid[];
+  v_deduction_ids uuid[];
+  v_bonus_total numeric;
+  v_manual_deductions numeric;
+  v_present_days numeric;
+  v_holidays integer;
+  v_leave_days integer;
+  v_unexcused_absent integer;
+  v_total_late_minutes numeric;
+  v_overtime_hours numeric;
+  v_worked_hours numeric;
+  v_working_days numeric;
+  v_working_hours_per_day numeric;
+  v_base_monthly numeric;
+  v_daily_rate numeric;
+  v_hourly_rate numeric;
+  v_salary_type text;
+  v_overtime_amount numeric;
+  v_base_earnings numeric;
+  v_absence_deduction numeric;
+  v_late_deduction numeric;
+  v_deductions_total numeric;
+  v_gross numeric;
+  v_net numeric;
+  v_total_gross numeric := 0;
+  v_total_net numeric := 0;
+  v_total_bonuses numeric := 0;
+  v_total_deductions numeric := 0;
+  v_employee_count integer := 0;
+  v_updated_count integer;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required to generate payroll' USING ERRCODE = '28000';
+  END IF;
+
+  IF _tenant_id IS NULL OR _month IS NULL OR _year IS NULL
+     OR _month NOT BETWEEN 1 AND 12 OR _year NOT BETWEEN 2020 AND 2100 THEN
+    RAISE EXCEPTION 'Invalid payroll tenant or period' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT private.has_permission(v_actor_id, _tenant_id, 'payroll.run') THEN
+    RAISE EXCEPTION 'Missing payroll.run permission' USING ERRCODE = '42501';
+  END IF;
+
+  v_is_super_owner := private.is_super_owner(v_actor_id);
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.user_roles ur
+    WHERE ur.user_id = v_actor_id
+      AND ur.tenant_id = _tenant_id
+      AND ur.role = 'owner'
+      AND ur.company_id IS NULL
+      AND ur.branch_id IS NULL
+  ) INTO v_is_tenant_owner;
+
+  IF _branch_id IS NOT NULL THEN
+    SELECT b.company_id
+      INTO v_branch_company_id
+    FROM public.branches b
+    WHERE b.id = _branch_id
+      AND b.tenant_id = _tenant_id
+      AND b.is_active = true;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Requested branch does not exist or is inactive in this tenant'
+        USING ERRCODE = 'P0002';
+    END IF;
+
+    IF NOT v_is_super_owner AND NOT v_is_tenant_owner AND NOT EXISTS (
+      SELECT 1
+      FROM public.user_roles ur
+      WHERE ur.user_id = v_actor_id
+        AND ur.tenant_id = _tenant_id
+        AND (
+          (
+            ur.branch_id = _branch_id
+            AND (ur.company_id IS NULL OR ur.company_id IS NOT DISTINCT FROM v_branch_company_id)
+          )
+          OR (
+            ur.branch_id IS NULL
+            AND v_branch_company_id IS NOT NULL
+            AND ur.company_id = v_branch_company_id
+          )
+        )
+    ) THEN
+      RAISE EXCEPTION 'Requested branch is outside the actor company/branch membership'
+        USING ERRCODE = '42501';
+    END IF;
+  ELSIF NOT v_is_super_owner AND NOT v_is_tenant_owner THEN
+    SELECT p.company_id
+      INTO v_actor_company_id
+    FROM public.profiles p
+    WHERE p.id = v_actor_id
+      AND p.tenant_id = _tenant_id;
+
+    IF v_actor_company_id IS NULL OR NOT EXISTS (
+      SELECT 1
+      FROM public.user_roles ur
+      WHERE ur.user_id = v_actor_id
+        AND ur.tenant_id = _tenant_id
+        AND ur.company_id = v_actor_company_id
+        AND ur.branch_id IS NULL
+    ) THEN
+      RAISE EXCEPTION 'Company-wide payroll requires a matching company membership'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  v_start_date := make_date(_year, _month, 1);
+  v_end_date := (v_start_date + interval '1 month - 1 day')::date;
+
+  -- Serialize all payroll generation for the same tenant and period. The
+  -- employee row locks below also prevent overlapping company/branch runs.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(_tenant_id::text || ':' || _year::text || ':' || _month::text, 0)
+  );
+
+  SELECT pr.id, pr.created_by
+    INTO v_run_id, v_existing_created_by
+  FROM public.payroll_runs pr
+  WHERE pr.tenant_id = _tenant_id
+    AND pr.branch_id IS NOT DISTINCT FROM _branch_id
+    AND pr.period_year = _year
+    AND pr.period_month = _month
+    AND pr.status <> 'rejected'
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_existing_created_by IS DISTINCT FROM v_actor_id THEN
+      RAISE EXCEPTION 'Payroll cycle already exists for this tenant, branch, and period'
+        USING ERRCODE = '23505';
+    END IF;
+
+    SELECT count(*)::integer
+      INTO v_employee_count
+    FROM public.payroll_items pi
+    WHERE pi.tenant_id = _tenant_id
+      AND pi.payroll_run_id = v_run_id;
+
+    RETURN jsonb_build_object(
+      'run_id', v_run_id,
+      'employees_count', v_employee_count
+    );
+  END IF;
+
+  INSERT INTO public.payroll_runs (
+    tenant_id, branch_id, period_month, period_year, status, created_by
+  ) VALUES (
+    _tenant_id, _branch_id, _month, _year, 'draft', v_actor_id
+  )
+  RETURNING id INTO v_run_id;
+
+  FOR v_employee IN
+    SELECT
+      e.id,
+      e.base_salary,
+      e.daily_salary,
+      e.hourly_salary,
+      e.salary_type,
+      e.working_hours_per_day,
+      e.working_days_per_month
+    FROM public.employees e
+    WHERE e.tenant_id = _tenant_id
+      AND e.status = 'active'
+      AND (
+        (_branch_id IS NOT NULL AND e.branch_id = _branch_id)
+        OR (
+          _branch_id IS NULL
+          AND (
+            v_is_super_owner
+            OR v_is_tenant_owner
+            OR (
+              v_actor_company_id IS NOT NULL
+              AND (
+                EXISTS (
+                  SELECT 1
+                  FROM public.branches employee_branch
+                  WHERE employee_branch.id = e.branch_id
+                    AND employee_branch.tenant_id = _tenant_id
+                    AND employee_branch.company_id = v_actor_company_id
+                )
+                OR (
+                  e.branch_id IS NULL
+                  AND private.can_access_creator_company(_tenant_id, e.created_by)
+                )
+              )
+            )
+          )
+        )
+      )
+    ORDER BY e.id
+    FOR UPDATE OF e
+  LOOP
+    v_employee_count := v_employee_count + 1;
+
+    -- An employee may belong to only one non-rejected payroll run per month,
+    -- even when a tenant-wide run overlaps a branch-specific run.
+    SELECT pr.id
+      INTO v_existing_run_id
+    FROM public.payroll_items pi
+    JOIN public.payroll_runs pr
+      ON pr.id = pi.payroll_run_id
+     AND pr.tenant_id = pi.tenant_id
+    WHERE pi.tenant_id = _tenant_id
+      AND pi.employee_id = v_employee.id
+      AND pr.period_year = _year
+      AND pr.period_month = _month
+      AND pr.status <> 'rejected'
+    LIMIT 1
+    FOR UPDATE OF pr;
+
+    IF FOUND THEN
+      RAISE EXCEPTION 'Employee % already belongs to another non-rejected payroll run for this period', v_employee.id
+        USING ERRCODE = '23505';
+    END IF;
+
+    v_base_monthly := COALESCE(v_employee.base_salary, 0);
+    IF v_base_monthly::text IN ('NaN', 'Infinity', '-Infinity')
+       OR COALESCE(v_employee.daily_salary::text, '') IN ('NaN', 'Infinity', '-Infinity')
+       OR COALESCE(v_employee.hourly_salary::text, '') IN ('NaN', 'Infinity', '-Infinity')
+       OR COALESCE(v_employee.working_hours_per_day::text, '') IN ('NaN', 'Infinity', '-Infinity') THEN
+      RAISE EXCEPTION 'Non-finite salary configuration for employee %', v_employee.id USING ERRCODE = '22003';
+    END IF;
+    v_working_days := GREATEST(1, COALESCE(NULLIF(v_employee.working_days_per_month, 0), 26));
+    v_working_hours_per_day := GREATEST(1, COALESCE(NULLIF(v_employee.working_hours_per_day, 0), 8));
+    v_daily_rate := COALESCE(NULLIF(v_employee.daily_salary, 0), v_base_monthly / v_working_days);
+    v_hourly_rate := COALESCE(NULLIF(v_employee.hourly_salary, 0), v_daily_rate / v_working_hours_per_day);
+    IF v_daily_rate::text IN ('NaN', 'Infinity', '-Infinity')
+       OR v_hourly_rate::text IN ('NaN', 'Infinity', '-Infinity') THEN
+      RAISE EXCEPTION 'Non-finite calculated salary rate for employee %', v_employee.id USING ERRCODE = '22003';
+    END IF;
+    v_salary_type := COALESCE(v_employee.salary_type, 'monthly');
+
+    v_bonus_ids := ARRAY[]::uuid[];
+    v_deduction_ids := ARRAY[]::uuid[];
+    v_bonus_total := 0;
+    v_manual_deductions := 0;
+
+    FOR v_bonus IN
+      SELECT b.id, b.amount
+      FROM public.bonuses b
+      WHERE b.tenant_id = _tenant_id
+        AND b.employee_id = v_employee.id
+        AND b.payroll_item_id IS NULL
+        AND b.applied_date BETWEEN v_start_date AND v_end_date
+      ORDER BY b.id
+      FOR UPDATE OF b
+    LOOP
+      IF v_bonus.amount::text IN ('NaN', 'Infinity', '-Infinity') THEN
+        RAISE EXCEPTION 'Non-finite bonus amount for employee %', v_employee.id USING ERRCODE = '22003';
+      END IF;
+      v_bonus_ids := array_append(v_bonus_ids, v_bonus.id);
+      v_bonus_total := v_bonus_total + v_bonus.amount;
+    END LOOP;
+
+    FOR v_deduction IN
+      SELECT d.id, d.amount
+      FROM public.deductions d
+      WHERE d.tenant_id = _tenant_id
+        AND d.employee_id = v_employee.id
+        AND d.payroll_item_id IS NULL
+        AND d.applied_date BETWEEN v_start_date AND v_end_date
+      ORDER BY d.id
+      FOR UPDATE OF d
+    LOOP
+      IF v_deduction.amount::text IN ('NaN', 'Infinity', '-Infinity') THEN
+        RAISE EXCEPTION 'Non-finite deduction amount for employee %', v_employee.id USING ERRCODE = '22003';
+      END IF;
+      v_deduction_ids := array_append(v_deduction_ids, v_deduction.id);
+      v_manual_deductions := v_manual_deductions + v_deduction.amount;
+    END LOOP;
+
+    v_present_days := 0;
+    v_holidays := 0;
+    v_leave_days := 0;
+    v_unexcused_absent := 0;
+    v_total_late_minutes := 0;
+    v_overtime_hours := 0;
+    v_worked_hours := 0;
+
+    FOR v_attendance IN
+      SELECT a.status, a.hours_worked, a.late_minutes, a.overtime_hours
+      FROM public.attendance a
+      WHERE a.tenant_id = _tenant_id
+        AND a.employee_id = v_employee.id
+        AND a.date BETWEEN v_start_date AND v_end_date
+      ORDER BY a.date
+      FOR SHARE OF a
+    LOOP
+      IF v_attendance.hours_worked::text IN ('NaN', 'Infinity', '-Infinity')
+         OR COALESCE(v_attendance.late_minutes, 0)::text IN ('NaN', 'Infinity', '-Infinity')
+         OR COALESCE(v_attendance.overtime_hours, 0)::text IN ('NaN', 'Infinity', '-Infinity') THEN
+        RAISE EXCEPTION 'Non-finite attendance value for employee %', v_employee.id USING ERRCODE = '22003';
+      END IF;
+
+      IF v_attendance.status = 'present' THEN
+        v_present_days := v_present_days + 1;
+      ELSIF v_attendance.status = 'half_day' THEN
+        v_present_days := v_present_days + 0.5;
+      ELSIF v_attendance.status = 'holiday' THEN
+        v_holidays := v_holidays + 1;
+      ELSIF v_attendance.status = 'leave' THEN
+        v_leave_days := v_leave_days + 1;
+      ELSIF v_attendance.status = 'absent' THEN
+        v_unexcused_absent := v_unexcused_absent + 1;
+      END IF;
+
+      v_total_late_minutes := v_total_late_minutes + COALESCE(v_attendance.late_minutes, 0);
+      v_overtime_hours := v_overtime_hours + COALESCE(v_attendance.overtime_hours, 0);
+      v_worked_hours := v_worked_hours + COALESCE(v_attendance.hours_worked, 0);
+    END LOOP;
+
+    v_overtime_amount := round(v_overtime_hours * v_hourly_rate * 1.5, 2);
+    IF v_salary_type = 'daily' THEN
+      v_base_earnings := v_present_days * v_daily_rate;
+    ELSIF v_salary_type = 'hourly' THEN
+      v_base_earnings := GREATEST(0, v_worked_hours - v_overtime_hours) * v_hourly_rate;
+    ELSE
+      v_base_earnings := v_base_monthly;
+    END IF;
+
+    v_absence_deduction := CASE
+      WHEN v_salary_type = 'monthly' THEN round(v_unexcused_absent * v_daily_rate, 2)
+      ELSE 0
+    END;
+    v_late_deduction := CASE
+      WHEN v_salary_type = 'hourly' THEN 0
+      ELSE round((v_total_late_minutes / 60) * v_hourly_rate, 2)
+    END;
+
+    v_deductions_total := round(v_manual_deductions + v_absence_deduction + v_late_deduction, 2);
+    v_gross := round(v_base_earnings + v_bonus_total + v_overtime_amount, 2);
+    v_net := round(v_gross - v_deductions_total, 2);
+
+    INSERT INTO public.payroll_items (
+      tenant_id, payroll_run_id, employee_id, base_salary, daily_rate, hourly_rate,
+      working_hours, attendance_days, overtime_hours, overtime_amount,
+      absence_deduction, late_deduction, holidays_count, leave_days,
+      bonuses_total, deductions_total, gross, net
+    ) VALUES (
+      _tenant_id, v_run_id, v_employee.id, v_base_monthly, v_daily_rate, v_hourly_rate,
+      v_worked_hours, v_present_days, v_overtime_hours, v_overtime_amount,
+      v_absence_deduction, v_late_deduction, v_holidays, v_leave_days,
+      v_bonus_total, v_deductions_total, v_gross, v_net
+    )
+    RETURNING id INTO v_item_id;
+
+    IF cardinality(v_bonus_ids) > 0 THEN
+      UPDATE public.bonuses
+      SET payroll_item_id = v_item_id
+      WHERE id = ANY(v_bonus_ids)
+        AND tenant_id = _tenant_id
+        AND employee_id = v_employee.id
+        AND payroll_item_id IS NULL;
+      GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+      IF v_updated_count <> cardinality(v_bonus_ids) THEN
+        RAISE EXCEPTION 'Bonus rows changed while payroll was being generated for employee %', v_employee.id
+          USING ERRCODE = '40001';
+      END IF;
+    END IF;
+
+    IF cardinality(v_deduction_ids) > 0 THEN
+      UPDATE public.deductions
+      SET payroll_item_id = v_item_id
+      WHERE id = ANY(v_deduction_ids)
+        AND tenant_id = _tenant_id
+        AND employee_id = v_employee.id
+        AND payroll_item_id IS NULL;
+      GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+      IF v_updated_count <> cardinality(v_deduction_ids) THEN
+        RAISE EXCEPTION 'Deduction rows changed while payroll was being generated for employee %', v_employee.id
+          USING ERRCODE = '40001';
+      END IF;
+    END IF;
+
+    v_total_gross := v_total_gross + v_gross;
+    v_total_net := v_total_net + v_net;
+    v_total_bonuses := v_total_bonuses + v_bonus_total;
+    v_total_deductions := v_total_deductions + v_deductions_total;
+  END LOOP;
+
+  IF v_employee_count = 0 THEN
+    RAISE EXCEPTION 'No active employees are available in the requested scope'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  UPDATE public.payroll_runs
+  SET total_gross = v_total_gross,
+      total_net = v_total_net,
+      total_bonuses = v_total_bonuses,
+      total_deductions = v_total_deductions,
+      updated_at = now()
+  WHERE id = v_run_id
+    AND tenant_id = _tenant_id;
+
+  RETURN jsonb_build_object(
+    'run_id', v_run_id,
+    'employees_count', v_employee_count,
+    'total_gross', v_total_gross,
+    'total_net', v_total_net,
+    'total_bonuses', v_total_bonuses,
+    'total_deductions', v_total_deductions
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.run_monthly_payroll(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _month integer,
+  _year integer
+)
+RETURNS jsonb
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.run_monthly_payroll($1, $2, $3, $4);
+$function$;
+
+REVOKE ALL ON FUNCTION private.run_monthly_payroll(uuid, uuid, integer, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.run_monthly_payroll(uuid, uuid, integer, integer)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION public.run_monthly_payroll(uuid, uuid, integer, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.run_monthly_payroll(uuid, uuid, integer, integer)
+  TO authenticated;
+
+COMMIT;
