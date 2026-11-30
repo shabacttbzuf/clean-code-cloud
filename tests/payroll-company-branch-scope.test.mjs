@@ -13,7 +13,7 @@ test("payroll generation reads company scope as well as branch scope", () => {
 
 test("company-wide payroll is limited to the actor's matching profile and membership company", () => {
   assert.match(payroll, /\.from\("profiles"\)[\s\S]*\.select\("company_id"\)/);
-  assert.match(payroll, /actorProfile\?\.company_id === membership\.company_id/);
+  assert.match(payroll, /membership\.company_id === actorProfile\.company_id/);
   assert.match(payroll, /hasCompanyWideMembership/);
   assert.match(payroll, /لا يمكن تشغيل رواتب دون فرع خارج نطاق الشركة المصرح بها/);
 });
