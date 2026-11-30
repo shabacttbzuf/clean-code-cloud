@@ -479,3 +479,19 @@ html {
   .responsive-topbar .topbar-primary { gap: .25rem; }
   .responsive-topbar .topbar-tenant-trigger > span:nth-child(2) { display: none; }
 }
+
+
+/* Mobile POS and report navigation: keep controls reachable without horizontal page overflow. */
+.pos-page { min-width: 0; min-height: 0; }
+.pos-mobile-invoice { min-width: 0; flex-wrap: wrap; }
+.pos-mobile-invoice > div:first-child { flex: 1 1 100%; min-width: 0; }
+.pos-mobile-invoice > button { flex: 0 0 auto; min-height: 2.5rem; }
+.responsive-report-tabs { scrollbar-width: thin; overscroll-behavior-x: contain; }
+@media (max-width: 380px) {
+  .pos-mobile-invoice { gap: .35rem; }
+  .pos-mobile-invoice > button { flex: 1 1 auto; min-width: 2.5rem; }
+}
+@media (max-width: 640px) {
+  .pos-page { height: auto; min-height: 0; overflow: visible; }
+  .pos-page > .grid { min-height: 0; }
+}

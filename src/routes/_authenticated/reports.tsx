@@ -748,7 +748,7 @@ function ReportsPage() {
       </Card>}
 
       <Tabs defaultValue={canViewSalesReports ? "sales" : canViewEmployees || canViewAttendance ? "staff" : "inventory"}>
-        <TabsList className="grid w-full grid-cols-4 sm:w-auto sm:inline-grid">
+        <TabsList className="responsive-report-tabs flex w-full max-w-full justify-start overflow-x-auto sm:w-auto">
           {canViewSalesReports && <TabsTrigger value="sales">المبيعات</TabsTrigger>}
           {canViewSalesReports && <TabsTrigger value="products">المنتجات</TabsTrigger>}
           {(canViewSalesReports || canViewEmployees || canViewAttendance) && <TabsTrigger value="staff">الموظفون</TabsTrigger>}
