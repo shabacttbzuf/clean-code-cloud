@@ -25,24 +25,24 @@ The owner approved using all 18 findings in the cited Mo session as the official
 
 | ID | Mo finding | Initial area | Status |
 |---|---|---|---|
-| MO-01 | Signup confirmation redirects to localhost instead of deployed app | Supabase Auth redirect / Vercel config | Investigating |
-| MO-02 | Reports date controls disappear after invalid/missing date error | `src/routes/_authenticated/reports.tsx` | Investigating |
-| MO-03 | Creating a branch under the user's own company returns 403 | Branch insert / company-scope RLS | Investigating |
-| MO-04 | Department insert exposes raw RLS error when company and branch are unset | Department defaults / company-scope RLS | Investigating |
-| MO-05 | Job-title Add remains disabled with no result | Job-title server function / mutation lifecycle | Investigating |
-| MO-06 | Roles page remains on spinner after requests fail | Tenant bootstrap / roles query error states | Investigating |
-| MO-07 | First-restaurant onboarding ends in permission-denied loop | Atomic tenant onboarding / membership bootstrap | Investigating |
-| MO-08 | Profile cannot read POS password configured status | POS access status server function / grants | Investigating |
-| MO-09 | Company View Details appears to open a duplicate list | Company detail route / deployed route manifest | Investigating |
-| MO-10 | Reports excludes general (NULL branch) expenses from all-branches total | Report expense query and aggregation | Investigating |
-| MO-11 | Saved expense date displays as previous calendar day | Date-only parsing/formatting | Investigating |
-| MO-12 | Refreshing tables without a selected branch produces a load error | Tables empty-selection state | Investigating |
-| MO-13 | Edit Category dialog opens with empty name | Category dialog state initialization | Investigating |
-| MO-14 | Header name does not update immediately after profile save | Profile cache invalidation / shared user state | Investigating |
-| MO-15 | Global header search cannot find Inventory | Navigation search metadata/permissions | Investigating |
-| MO-16 | Dashboard background control overlaps restaurant badge at 360px | Responsive dashboard banner layout | Investigating |
-| MO-17 | Cancelled role form retains its previous name | Role dialog reset lifecycle | Investigating |
-| MO-18 | Empty report CSV export has no file or user feedback | CSV export empty-state handling | Investigating |
+| MO-01 | Signup confirmation redirects to localhost instead of deployed app | Supabase Auth redirect / Vercel config | Needs deployment/Auth configuration verification |
+| MO-02 | Reports date controls disappear after invalid/missing date error | `src/routes/_authenticated/reports.tsx` | Code + regression test added; CI pending |
+| MO-03 | Creating a branch under the user's own company returns 403 | Branch insert / company-scope RLS | Migration + pgTAP added; not applied; CI pending |
+| MO-04 | Department insert exposes raw RLS error when company and branch are unset | Department defaults / company-scope RLS | Code + validation added; CI pending |
+| MO-05 | Job-title Add remains disabled with no result | Job-title server function / mutation lifecycle | Timeout + visible progress/error added; CI pending |
+| MO-06 | Roles page remains on spinner after requests fail | Tenant bootstrap / roles query error states | Authorization query timeouts + retry/error states added; CI pending |
+| MO-07 | First-restaurant onboarding ends in permission-denied loop | Atomic tenant onboarding / membership bootstrap | Membership refresh added; CI pending |
+| MO-08 | Profile cannot read POS password configured status | POS access status server function / grants | Needs deployed server-function error evidence |
+| MO-09 | Company View Details appears to open a duplicate list | Company detail route / deployed route manifest | Router Link navigation added; CI pending |
+| MO-10 | Reports excludes general (NULL branch) expenses from all-branches total | Report expense query and aggregation | General-expense query scope corrected; CI pending |
+| MO-11 | Saved expense date displays as previous calendar day | Date-only parsing/formatting | Date-only formatter corrected; regression test added |
+| MO-12 | Refreshing tables without a selected branch produces a load error | Tables empty-selection state | No-branch refresh guarded; CI pending |
+| MO-13 | Edit Category dialog opens with empty name | Category dialog state initialization | Edit dialog keyed to selected category; CI pending |
+| MO-14 | Header name does not update immediately after profile save | Profile cache invalidation / shared user state | Top-bar profile query invalidated after save; CI pending |
+| MO-15 | Global header search cannot find Inventory | Navigation search metadata/permissions | Arabic/English inventory search aliases added; CI pending |
+| MO-16 | Dashboard background control overlaps restaurant badge at 360px | Responsive dashboard banner layout | Mobile banner spacing adjusted; CI pending |
+| MO-17 | Cancelled role form retains its previous name | Role dialog reset lifecycle | Cancel action resets role form; CI pending |
+| MO-18 | Empty report CSV export has no file or user feedback | CSV export empty-state handling | Empty CSV export feedback added; CI pending |
 
 ## Important preliminary source observations
 
@@ -55,6 +55,15 @@ These are source-level observations, not yet confirmed root causes:
 5. `src/routes/_authenticated/categories.tsx` initializes the dialog's local state from `initial` but does not key/remount it when the selected category changes, which can preserve an empty initial state.
 6. `src/routes/_authenticated/companies.$companyId.tsx` exists on repository `main` and contains a real company details page. Verify the deployed route tree/build before altering the page implementation.
 7. The table page already disables table queries until `branchId` is nonempty, but the initial empty branch state and refresh control still need explicit empty-selection handling.
+
+## Current repair branch status
+
+A dedicated branch `fix/mo-18-bugs-2026-12-01` and draft PR #157 were created from the recorded main baseline. Source-level fixes and regression coverage have been added for the items marked above. CI results are not yet verified. The PR is intentionally draft and must not be merged.
+
+The production Supabase project currently reports no development branches. The branch-scope migration is therefore committed only as source; it has not been applied to production or any database. The repository CI workflow is configured to apply migrations and run pgTAP against its own ephemeral local Supabase stack.
+
+MO-01 is not being changed blindly: current main already sends `emailRedirectTo: ${window.location.origin}/dashboard`. The observed localhost redirect therefore requires confirmation of the deployed commit and Supabase Auth redirect allowlist.
+MO-08 also remains unverified until the deployed Vercel server-function error/configuration is available.
 
 ## Required completion evidence
 
