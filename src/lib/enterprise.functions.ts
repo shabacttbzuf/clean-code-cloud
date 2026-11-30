@@ -23,7 +23,7 @@ async function assertPermission(
       _user_id: userId,
       _tenant_id: tenantId,
       _permission_key: key,
-    });
+    }).abortSignal(AbortSignal.timeout(10_000));
     if (error) throw new Error(error.message);
     return data === true;
   };
@@ -360,9 +360,10 @@ export const upsertJobTitle = createServerFn({ method: "POST" })
   .inputValidator((data) => jobTitleInput.parse(data))
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "job_titles.create", "job_titles.manage");
-    const { error } = data.id
-      ? await context.supabase.from("job_titles").update(data).eq("id", data.id)
-      : await context.supabase.from("job_titles").insert(data);
+    const request = data.id
+      ? context.supabase.from("job_titles").update(data).eq("id", data.id)
+      : context.supabase.from("job_titles").insert(data);
+    const { error } = await request.abortSignal(AbortSignal.timeout(15_000));
     if (error) throw new Error(error.message);
     return { ok: true };
   });
