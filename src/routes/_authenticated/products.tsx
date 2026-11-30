@@ -49,7 +49,7 @@ const schema = z.object({
 });
 
 function ProductsPage() {
-  const { tenantId, tenant, membership, isSuperOwner, hasPermission } = useActiveTenant();
+  const { tenantId, tenant, userId, membership, isSuperOwner, hasPermission } = useActiveTenant();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -59,7 +59,7 @@ function ProductsPage() {
   const canEditProduct = isSuperOwner || hasPermission("products.edit") || hasPermission("products.manage");
 
   const cats = useQuery({
-    queryKey: ["categories-min", tenantId],
+    queryKey: ["categories-min", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
     queryFn: async (): Promise<Category[]> => {
       const { data, error } = await supabase.from("categories").select("id, name").eq("tenant_id", tenantId!).order("sort_order");
       if (error) throw error;
@@ -69,7 +69,7 @@ function ProductsPage() {
   });
 
   const products = useQuery({
-    queryKey: ["products", tenantId],
+    queryKey: ["products", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
     queryFn: async (): Promise<Product[]> => {
       const { data, error } = await supabase.from("products").select("*").eq("tenant_id", tenantId!).order("created_at", { ascending: false });
       if (error) throw error;
