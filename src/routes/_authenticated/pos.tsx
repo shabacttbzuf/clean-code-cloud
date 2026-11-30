@@ -344,7 +344,7 @@ function POSWorkspace() {
   );
 
   const activePromotions = useQuery({
-    queryKey: ["pos-active-promotions", tenantId, branchId],
+    queryKey: ["pos-active-promotions", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", branchId],
     queryFn: async (): Promise<PromotionOffer[]> => {
       const now = new Date().toISOString();
       const { data, error } = await (supabase.from("promotional_offers" as any) as any)
@@ -368,7 +368,7 @@ function POSWorkspace() {
 
 
   const restaurantTables = useQuery({
-    queryKey: ["pos-restaurant-tables", tenantId, branchId],
+    queryKey: ["pos-restaurant-tables", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", branchId],
     queryFn: async () => {
       const { data, error } = await (supabase.from("restaurant_tables" as any) as any)
         .select("id,name,capacity,section_name,status,current_sale_id")
@@ -382,7 +382,7 @@ function POSWorkspace() {
   });
 
   const customers = useQuery({
-    queryKey: ["pos-customers", tenantId],
+    queryKey: ["pos-customers", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all"],
     queryFn: async (): Promise<CustomerOption[]> => {
       const { data, error } = await (supabase.from("customers" as any) as any)
         .select("id,name,phone,credit_limit").eq("tenant_id", tenantId!).eq("is_active", true).order("name");
@@ -467,7 +467,7 @@ function POSWorkspace() {
 
 
   const inventory = useQuery({
-    queryKey: ["pos-inventory", tenantId, userId, membership?.company_id, branchId],
+    queryKey: ["pos-inventory", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", branchId, isSuperOwner],
     queryFn: async () =>
       withOfflineFallback(
         offlineCacheKey({ ...offlineScope, branchId }, "pos-inventory"),
@@ -492,7 +492,7 @@ function POSWorkspace() {
   );
 
   const openSession = useQuery({
-    queryKey: ["open-session", userId, branchId],
+    queryKey: ["open-session", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", branchId],
     queryFn: async (): Promise<Session | null> => {
       if (!userId) return null;
       const { data, error } = await supabase.from("cash_sessions").select("id, branch_id, status").eq("tenant_id", tenantId!)
@@ -806,10 +806,10 @@ function POSWorkspace() {
       setDeliveryPhone("");
       setDeliveryAddress("");
       setDeliveryFeeInput("0");
-      void qc.invalidateQueries({ queryKey: ["pos-restaurant-tables", tenantId, branchId] });
+      void qc.invalidateQueries({ queryKey: ["pos-restaurant-tables", tenantId] });
       qc.invalidateQueries({ queryKey: ["sales"] });
       qc.invalidateQueries({ queryKey: ["inventory"] });
-      qc.invalidateQueries({ queryKey: ["pos-inventory", tenantId, branchId] });
+      qc.invalidateQueries({ queryKey: ["pos-inventory", tenantId] });
       qc.invalidateQueries({ queryKey: ["inventory-movements"] });
     },
     onError: (e) => {

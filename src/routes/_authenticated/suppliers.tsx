@@ -63,7 +63,7 @@ function SuppliersPage() {
   }, [paymentSupplier, paymentAmount, paymentMethod, cashSessionId, paymentBranchId, paymentReference, paymentNotes, membership?.branch_id]);
 
   const q = useQuery({
-    queryKey: ["suppliers", tenantId],
+    queryKey: ["suppliers", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
     queryFn: async (): Promise<Supplier[]> => {
       const rows: Supplier[] = [];
       const pageSize = 500;
@@ -118,7 +118,7 @@ function SuppliersPage() {
   });
 
   const ledger = useQuery({
-    queryKey: ["supplier-ledger", tenantId],
+    queryKey: ["supplier-ledger", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
     queryFn: async () => {
       const page = async <T,>(base: any): Promise<T[]> => {
         const all: T[] = [];
