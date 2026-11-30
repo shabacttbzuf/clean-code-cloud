@@ -26,7 +26,6 @@ DECLARE
   v_bonus record;
   v_deduction record;
   v_attendance record;
-  v_existing_run_id uuid;
   v_existing_created_by uuid;
   v_item_id uuid;
   v_bonus_ids uuid[];
