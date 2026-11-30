@@ -126,7 +126,7 @@
 120. `supabase/migrations/20261125070000_private_purchase_rpc_wrappers.sql`
 121. `supabase/migrations/20261130203911_permission_override_target_role_security_gates.sql`
 122. `supabase/migrations/20261125090000_sensitive_action_audit_triggers.sql`
-123. `supabase/migrations/20261125100000_prevent_direct_expense_deletion.sql`
+123. `supabase/migrations/20261130204102_prevent_direct_expense_deletion.sql`
 124. `supabase/migrations/20261125110000_prevent_product_history_deletion.sql`
 125. `supabase/migrations/20261126190000_marketing_ad_spaces_and_branch_targeting.sql`
 126. `supabase/migrations/20261126200000_scope_marketing_analytics_to_branch.sql`
@@ -164,3 +164,5 @@
 
 
 ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق على مشروع الإنتاج مرة واحدة بالإصدار 20261130203911، واسم الملف يطابق سجل Supabase.
+
+ترحيل منع الحذف المباشر للمصروفات طُبق على الإنتاج بالإصدار 20261130204102، دون حذف سجلات مالية.
