@@ -17,6 +17,7 @@ test("monthly payroll generation delegates all writes to one authenticated datab
   assert.match(handler, /_month: data\.month/);
   assert.match(handler, /_year: data\.year/);
   assert.doesNotMatch(handler, /supabaseAdmin|\.from\("payroll_runs"\)\.insert|\.from\("payroll_items"\)\.insert/);
+  assert.ok(databaseTypes.includes("run_monthly_payroll: {"));
 });
 
 test("database payroll generation enforces actor permission and exact company/branch scope", () => {
