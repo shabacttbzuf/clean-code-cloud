@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(31);
+SELECT plan(33);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sales' AND column_name='idempotency_key' AND data_type='uuid'), 'sales stores a UUID idempotency key');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sales' AND column_name='idempotency_hash' AND data_type='text'), 'sales stores a request fingerprint');
@@ -41,6 +41,9 @@ SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.guard_idempotency_me
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), '%current_setting(''app.idempotency_write'', true)%', 'idempotency metadata guard requires the transaction-local write marker');
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)'::regprocedure), '%set_config(''app.idempotency_write'', ''true'', true)%', 'POS wrapper marks its one-time idempotency metadata write');
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)'::regprocedure), '%set_config(''app.idempotency_write'', ''true'', true)%', 'purchase wrapper marks its one-time idempotency metadata write');
+
+SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_sales_idempotency_insert' AND NOT tgisinternal), 'sales insert cannot supply a forged idempotency key');
+SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_purchases_idempotency_insert' AND NOT tgisinternal), 'purchase insert cannot supply a forged idempotency key');
 
 SELECT * FROM finish();
 ROLLBACK;
