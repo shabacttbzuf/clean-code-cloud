@@ -26,7 +26,7 @@ function Page() {
   const [open, setOpen] = useState(false);
 
   const cats = useQuery({
-    queryKey: ["expense-categories-min", tenantId],
+    queryKey: ["expense-categories-min", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all"],
     queryFn: async () => { const { data } = await supabase.from("expense_categories").select("id, name, icon").eq("tenant_id", tenantId!); return (data ?? []) as Array<{ id: string; name: string; icon: string | null }>; },
     enabled: !!tenantId,
   });
@@ -43,7 +43,7 @@ function Page() {
     enabled: !!tenantId,
   });
   const q = useQuery({
-    queryKey: ["expenses", tenantId],
+    queryKey: ["expenses", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all"],
     queryFn: async () => {
       const { data, error } = await supabase.from("expenses").select("id, amount, description, paid_at, category_id, branch_id").eq("tenant_id", tenantId!).order("paid_at", { ascending: false }).limit(200);
       if (error) throw error;
