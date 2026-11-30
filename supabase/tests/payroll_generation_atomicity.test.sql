@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(13);
+SELECT plan(14);
 
 SELECT ok(
   to_regprocedure('private.run_monthly_payroll(uuid,uuid,integer,integer)') IS NOT NULL,
@@ -71,6 +71,12 @@ SELECT like(
   (SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
   '%status <> ''rejected''%',
   'rejected payroll history does not block a corrected generation'
+);
+
+SELECT like(
+  (SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
+  '%v_existing_created_by IS DISTINCT FROM v_actor_id%',
+  'same actor retries return the existing run instead of creating duplicates'
 );
 
 SELECT * FROM finish();
