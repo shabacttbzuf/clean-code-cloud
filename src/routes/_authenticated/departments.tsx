@@ -48,7 +48,11 @@ function DepartmentsPage() {
 
   const branchesQ = useQuery({
     queryKey: ["branches", tenantId],
-    queryFn: async () => (await supabase.from("branches").select("id, name").eq("tenant_id", tenantId!)).data ?? [],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("branches").select("id, name, company_id").eq("tenant_id", tenantId!);
+      if (error) throw error;
+      return data ?? [];
+    },
     enabled: !!tenantId && canAccess,
   });
 
