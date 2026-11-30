@@ -14,7 +14,7 @@ DECLARE
   v_auth_role text := auth.role();
 BEGIN
   IF v_actor_id IS NULL THEN
-    IF v_auth_role = 'service_role' THEN
+    IF v_auth_role = 'service_role' OR session_user IN ('postgres', 'supabase_admin') THEN
       RETURN NEW;
     END IF;
     RAISE EXCEPTION 'Authenticated user is required to create a sale'
