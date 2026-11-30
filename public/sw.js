@@ -79,9 +79,13 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         } catch {
-          const documents = await caches.open(DOCUMENT_CACHE);
-          const appShell = await documents.match(new URL("/", self.location.origin).toString());
-          if (appShell) return appShell;
+          // Only the public root route may fall back to the cached application shell.
+          // Never serve that shell as a substitute document for a protected deep link.
+          if (url.pathname === "/" && !url.search) {
+            const documents = await caches.open(DOCUMENT_CACHE);
+            const appShell = await documents.match(new URL("/", self.location.origin).toString());
+            if (appShell) return appShell;
+          }
           const offlinePage = await caches.match(OFFLINE_URL);
           return (
             offlinePage ||
