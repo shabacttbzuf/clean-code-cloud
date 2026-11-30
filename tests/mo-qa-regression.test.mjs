@@ -106,6 +106,7 @@ test("company detail route is registered and list actions navigate through the r
 test("POS credential status uses server-only credentials and accepts the modern Supabase secret key variable", () => {
   assert.match(posAccess, /client\.server/);
   assert.match(serverSupabaseClient, /SUPABASE_SERVICE_ROLE_KEY \|\| process\.env\.SUPABASE_SECRET_KEY/);
+  assert.match(serverSupabaseClient, /SUPABASE_URL \|\| process\.env\.VITE_SUPABASE_URL/);
   assert.doesNotMatch(browserSupabaseClient, /SUPABASE_SECRET_KEY|SUPABASE_SERVICE_ROLE_KEY/);
 });
 
