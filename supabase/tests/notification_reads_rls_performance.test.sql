@@ -15,8 +15,8 @@ SELECT is(
      )
      AND roles = ARRAY['authenticated']::name[]
      AND (
-       COALESCE(qual, '') ~* '\\(\\s*SELECT\\s+auth\\.uid\\(\\)'
-       OR COALESCE(with_check, '') ~* '\\(\\s*SELECT\\s+auth\\.uid\\(\\)'
+       COALESCE(qual, '') ~* '\(\s*SELECT\s+auth\.uid\(\)'
+       OR COALESCE(with_check, '') ~* '\(\s*SELECT\s+auth\.uid\(\)'
      )
   ),
   4,
@@ -36,10 +36,10 @@ SELECT is(
      )
      AND regexp_replace(
        COALESCE(qual, '') || ' ' || COALESCE(with_check, ''),
-       '\\(\\s*SELECT\\s+auth\\.uid\\(\\)(\\s+AS\\s+[a-z_][a-z0-9_]*)?\\s*\\)',
+       '\(\s*SELECT\s+auth\.uid\(\)(\s+AS\s+[a-z_][a-z0-9_]*)?\s*\)',
        '',
        'gi'
-     ) !~* 'auth\\.uid\\(\\)'
+     ) !~* 'auth\.uid\(\)'
   ),
   4,
   'No direct per-row auth.uid calls remain in notification read policy expressions'
