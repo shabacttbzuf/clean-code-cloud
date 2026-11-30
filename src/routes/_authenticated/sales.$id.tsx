@@ -160,7 +160,7 @@ function SaleDetailPage() {
       setRefundOpen(false);
       setRefundReason("");
       setRefundQuantities({});
-      qc.invalidateQueries({ queryKey: ["sale", id] });
+      qc.invalidateQueries({ queryKey: ["sale", tenantId] });
       qc.invalidateQueries({ queryKey: ["sales"] });
       qc.invalidateQueries({ queryKey: ["inventory"] });
       qc.invalidateQueries({ queryKey: ["inventory-movements"] });
