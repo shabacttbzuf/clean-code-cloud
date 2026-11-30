@@ -29,26 +29,66 @@ export const runMonthlyPayroll = createServerFn({ method: "POST" })
     await assertPermission(context.supabase, context.userId, data.tenant_id, "payroll.run");
     const supabase = context.supabase;
 
-    // A branch-bound member must not bypass the UI and request a tenant-wide
-    // payroll run (branch_id = null) or another branch through a direct call.
+    // Enforce the actual tenant/company/branch membership, not just the
+    // branch_id field. A company-scoped manager has branch_id = null too,
+    // but must never be allowed to create a tenant-wide payroll run.
     const { data: actorMemberships, error: membershipError } = await supabase
       .from("user_roles")
-      .select("branch_id")
+      .select("branch_id, company_id, role")
       .eq("user_id", context.userId)
       .eq("tenant_id", data.tenant_id);
     if (membershipError) throw new Error(membershipError.message);
-    const actorBranchIds = (actorMemberships ?? [])
-      .map((membership: { branch_id: string | null }) => membership.branch_id)
-      .filter((branchId: string | null): branchId is string => branchId !== null);
-    const isBranchBound =
-      (actorMemberships ?? []).length > 0 &&
-      (actorMemberships ?? []).every((membership: { branch_id: string | null }) => membership.branch_id !== null);
+    const memberships = (actorMemberships ?? []) as Array<{
+      branch_id: string | null;
+      company_id: string | null;
+      role: string;
+    }>;
     const { data: isSuperOwner, error: superOwnerError } = await supabase.rpc("is_super_owner", {
       _user_id: context.userId,
     });
     if (superOwnerError) throw new Error(superOwnerError.message);
-    if (isSuperOwner !== true && isBranchBound && (!data.branch_id || !actorBranchIds.includes(data.branch_id))) {
-      throw new Error("لا يمكن تشغيل الرواتب خارج الفرع المصرح به.");
+
+    if (isSuperOwner !== true) {
+      const isTenantOwner = memberships.some(
+        (membership) =>
+          membership.role === "owner" &&
+          membership.company_id === null &&
+          membership.branch_id === null,
+      );
+
+      if (!data.branch_id) {
+        if (!isTenantOwner) {
+          throw new Error("تشغيل الرواتب دون تحديد فرع متاح لمالك المؤسسة فقط.");
+        }
+      } else {
+        const { data: requestedBranch, error: branchError } = await supabase
+          .from("branches")
+          .select("id, company_id, is_active")
+          .eq("id", data.branch_id)
+          .eq("tenant_id", data.tenant_id)
+          .maybeSingle();
+        if (branchError) throw new Error(branchError.message);
+        if (!requestedBranch || requestedBranch.is_active !== true) {
+          throw new Error("الفرع المطلوب غير موجود أو غير نشط ضمن المؤسسة.");
+        }
+
+        const hasBranchMembership = memberships.some(
+          (membership) =>
+            membership.branch_id === data.branch_id &&
+            (membership.company_id === null || membership.company_id === requestedBranch.company_id),
+        );
+        const hasCompanyMembership =
+          requestedBranch.company_id !== null &&
+          memberships.some(
+            (membership) =>
+              membership.branch_id === null &&
+              membership.company_id === requestedBranch.company_id,
+          );
+
+        if (!isTenantOwner && !hasBranchMembership && !hasCompanyMembership) {
+          throw new Error("لا يمكن تشغيل الرواتب خارج نطاق الشركة أو الفرع المصرح به.");
+        }
+      }
     }
 
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
