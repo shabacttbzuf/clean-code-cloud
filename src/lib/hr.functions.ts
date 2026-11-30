@@ -27,7 +27,7 @@ export const runMonthlyPayroll = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "payroll.run");
-    const { data: result, error } = await context.supabase.rpc("run_monthly_payroll", {
+    const { data: result, error } = await (context.supabase.rpc as any)("run_monthly_payroll", {
       _tenant_id: data.tenant_id,
       _branch_id: data.branch_id ?? null,
       _month: data.month,
