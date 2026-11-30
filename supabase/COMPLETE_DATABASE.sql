@@ -16094,7 +16094,7 @@ RETURNS public.purchases
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, private, pg_temp
-AS $$
+AS $
 DECLARE
   v_item jsonb;
   v_product_id uuid;
@@ -16107,6 +16107,17 @@ BEGIN
   IF auth.uid() IS NULL OR auth.uid() <> _user_id THEN
     RAISE EXCEPTION 'Authenticated purchaser identity mismatch'
       USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.branches
+    WHERE id = _branch_id
+      AND tenant_id = _tenant_id
+      AND is_active = true
+  ) THEN
+    RAISE EXCEPTION 'Purchase branch does not belong to the requested tenant or is inactive'
+      USING ERRCODE = '23503';
   END IF;
 
   IF NOT (
@@ -16202,7 +16213,7 @@ BEGIN
 
   RETURN v_purchase;
 END;
-$$;
+$;
 
 ALTER FUNCTION private.create_purchase_with_items(uuid, uuid, uuid, uuid, text, text, jsonb)
   SET search_path = pg_catalog, public, private, pg_temp;
@@ -16235,7 +16246,7 @@ RETURNS public.purchase_returns
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, private, pg_temp
-AS $$
+AS $
 DECLARE
   v_purchase public.purchases%ROWTYPE;
   v_line public.purchase_items%ROWTYPE;
@@ -16319,7 +16330,7 @@ BEGIN
   END LOOP;
   RETURN v_return;
 END;
-$$;
+$;
 
 ALTER FUNCTION private.create_purchase_return(uuid, uuid, text, jsonb)
   SET search_path = pg_catalog, public, private, pg_temp;
