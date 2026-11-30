@@ -20585,6 +20585,47 @@ COMMENT ON COLUMN public.purchases.idempotency_key IS
 COMMENT ON COLUMN public.purchases.idempotency_hash IS
   'Canonical MD5 request fingerprint used to reject accidental idempotency-key reuse with a different purchase payload.';
 
+CREATE OR REPLACE FUNCTION private.guard_idempotency_metadata_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+BEGIN
+  IF NEW.idempotency_key IS NOT DISTINCT FROM OLD.idempotency_key
+     AND NEW.idempotency_hash IS NOT DISTINCT FROM OLD.idempotency_hash THEN
+    RETURN NEW;
+  END IF;
+
+  IF current_setting('app.idempotency_write', true) IS DISTINCT FROM 'true' THEN
+    RAISE EXCEPTION 'Idempotency metadata is immutable outside the transaction wrapper'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF OLD.idempotency_key IS NOT NULL
+     OR NEW.idempotency_key IS NULL
+     OR NEW.idempotency_hash IS NULL THEN
+    RAISE EXCEPTION 'Idempotency metadata can only be initialized once'
+      USING ERRCODE = '42501';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_guard_sales_idempotency_metadata ON public.sales;
+CREATE TRIGGER trg_guard_sales_idempotency_metadata
+  BEFORE UPDATE OF idempotency_key, idempotency_hash ON public.sales
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_purchases_idempotency_metadata ON public.purchases;
+CREATE TRIGGER trg_guard_purchases_idempotency_metadata
+  BEFORE UPDATE OF idempotency_key, idempotency_hash ON public.purchases
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+REVOKE ALL ON FUNCTION private.guard_idempotency_metadata_update()
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION private.pos_request_hash(
   _tenant_id uuid,
   _branch_id uuid,
@@ -20738,6 +20779,10 @@ BEGIN
     _paid_amount, _paid_method, _items, _order_type, _table_id,
     _delivery_customer_name, _delivery_customer_phone, _delivery_address, _delivery_fee
   );
+
+  PERFORM set_config('app.idempotency_write', 'true', true);
+
+  PERFORM set_config('app.idempotency_write', 'true', true);
 
   UPDATE public.sales s
   SET idempotency_key = _idempotency_key,
@@ -20947,6 +20992,8 @@ BEGIN
   v_purchase := private.create_purchase_with_items(
     _tenant_id, _branch_id, _user_id, _supplier_id, _reference, _notes, _items
   );
+
+  PERFORM set_config('app.idempotency_write', 'true', true);
 
   UPDATE public.purchases p
   SET idempotency_key = _idempotency_key,
