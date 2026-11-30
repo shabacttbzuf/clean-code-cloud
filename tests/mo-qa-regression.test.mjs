@@ -23,6 +23,9 @@ const tables = read("src/routes/_authenticated/tables.tsx");
 const categories = read("src/routes/_authenticated/categories.tsx");
 const dashboard = read("src/routes/_authenticated/dashboard.tsx");
 const branchMigration = read("supabase/migrations/20261201030000_allow_tenant_owner_branch_creation.sql");
+const serverSupabaseClient = read("src/integrations/supabase/client.server.ts");
+const browserSupabaseClient = read("src/integrations/supabase/client.ts");
+const posAccess = read("src/lib/pos-access.functions.ts");
 
 test("date-only values retain their calendar day in a timezone west of UTC", () => {
   const previousTimezone = process.env.TZ;
@@ -98,6 +101,12 @@ test("company detail route is registered and list actions navigate through the r
   assert.match(companyDetails, /createFileRoute\("\/_authenticated\/companies\/\$companyId"\)/);
   assert.match(companies, /Link to="\/companies\/\$companyId" params=\{\{ companyId: c\.id \}\}/);
   assert.doesNotMatch(companies, /href=\{"\/companies\/" \+ c\.id\}/);
+});
+
+test("POS credential status uses server-only credentials and accepts the modern Supabase secret key variable", () => {
+  assert.match(posAccess, /client\.server/);
+  assert.match(serverSupabaseClient, /SUPABASE_SERVICE_ROLE_KEY \|\| process\.env\.SUPABASE_SECRET_KEY/);
+  assert.doesNotMatch(browserSupabaseClient, /SUPABASE_SECRET_KEY|SUPABASE_SERVICE_ROLE_KEY/);
 });
 
 test("profile saves refresh the header's independent profile query", () => {
