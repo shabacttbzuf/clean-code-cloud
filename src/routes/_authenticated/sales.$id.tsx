@@ -48,7 +48,7 @@ const methodLabels: Record<string, string> = {
 
 function SaleDetailPage() {
   const { id } = Route.useParams();
-  const { tenant, tenantId, userId } = useActiveTenant();
+  const { tenant, tenantId, userId, membership } = useActiveTenant();
   const qc = useQueryClient();
   const permissionsQuery = useQuery({
     queryKey: ["sale-detail-permissions", tenantId, userId],
@@ -67,7 +67,7 @@ function SaleDetailPage() {
   const [restockFlags, setRestockFlags] = useState<Record<string, boolean>>({});
 
   const sale = useQuery({
-    queryKey: ["sale", id],
+    queryKey: ["sale", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", id],
     queryFn: async (): Promise<{ sale: Sale; items: Item[]; branch: Branch | null; cashier: string; refunds: Refund[]; paidAmount: number | null } | null> => {
       const { data: s, error } = await supabase.from("sales").select("*").eq("id", id).maybeSingle();
       if (error) throw error;
