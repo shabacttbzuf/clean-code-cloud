@@ -16385,8 +16385,12 @@ AS $function$
             AND actor_role.branch_id IS NULL
         )
         OR (
-          NOT private.user_has_role_in_tenant(
-            _target_user_id, _tenant_id, ARRAY['owner','manager']
+          NOT EXISTS (
+            SELECT 1
+            FROM public.user_roles protected_target_role
+            WHERE protected_target_role.user_id = _target_user_id
+              AND protected_target_role.tenant_id = _tenant_id
+              AND protected_target_role.role IN ('owner', 'manager')
           )
           -- Every target membership must match one complete actor scope tuple.
           AND NOT EXISTS (
