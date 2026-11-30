@@ -33,6 +33,8 @@ test("private, no-store, no-cache and Vary-star responses are excluded from all 
 test("navigation failures use the local Arabic offline page without caching deep-link HTML", () => {
   assert.match(serviceWorker, /request\.mode === "navigate"/);
   assert.match(serviceWorker, /caches\.match\(OFFLINE_URL\)/);
+  assert.match(serviceWorker, /url\.pathname === "\/" && !url\.search/);
+  assert.match(serviceWorker, /Only the public root route may fall back to the cached application shell/);
   assert.match(offlinePage, /لا يوجد اتصال بالإنترنت/);
   assert.match(offlinePage, /إعادة المحاولة/);
 });
