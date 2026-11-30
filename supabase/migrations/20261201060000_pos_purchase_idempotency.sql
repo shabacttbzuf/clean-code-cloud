@@ -35,6 +35,17 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, private, auth, pg_temp
 AS $function$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.idempotency_key IS NULL AND NEW.idempotency_hash IS NULL THEN
+      RETURN NEW;
+    END IF;
+    IF auth.role() = 'service_role' OR session_user IN ('postgres', 'supabase_admin') THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Authenticated clients cannot set idempotency metadata during insert'
+      USING ERRCODE = '42501';
+  END IF;
+
   IF NEW.idempotency_key IS NOT DISTINCT FROM OLD.idempotency_key
      AND NEW.idempotency_hash IS NOT DISTINCT FROM OLD.idempotency_hash THEN
     RETURN NEW;
@@ -55,6 +66,16 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+DROP TRIGGER IF EXISTS trg_guard_sales_idempotency_insert ON public.sales;
+CREATE TRIGGER trg_guard_sales_idempotency_insert
+  BEFORE INSERT ON public.sales
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_purchases_idempotency_insert ON public.purchases;
+CREATE TRIGGER trg_guard_purchases_idempotency_insert
+  BEFORE INSERT ON public.purchases
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
 
 DROP TRIGGER IF EXISTS trg_guard_sales_idempotency_metadata ON public.sales;
 CREATE TRIGGER trg_guard_sales_idempotency_metadata
