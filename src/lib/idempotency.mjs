@@ -1,5 +1,6 @@
 const STORAGE_PREFIX = "ras-idempotency-v1";
 const MAX_PENDING_REQUESTS_PER_SCOPE = 20;
+const memoryPendingRequests = new Map();
 
 function getSessionStorage() {
   if (typeof window === "undefined") return null;
@@ -54,11 +55,15 @@ export function getOrCreateIdempotencyKey(scope, payload) {
   const storageKey = `${STORAGE_PREFIX}:${scope}`;
   const fingerprint = getFingerprint(payload);
 
+  const memoryKey = `${scope}:${fingerprint}`;
   if (storage) {
     try {
       const parsed = JSON.parse(storage.getItem(storageKey) ?? "{}");
       const entries = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
-      if (typeof entries[fingerprint] === "string") return entries[fingerprint];
+      if (typeof entries[fingerprint] === "string") {
+        memoryPendingRequests.set(memoryKey, entries[fingerprint]);
+        return entries[fingerprint];
+      }
 
       const key = createRequestKey();
       const next = { ...entries, [fingerprint]: key };
@@ -67,19 +72,28 @@ export function getOrCreateIdempotencyKey(scope, payload) {
         delete next[fingerprints.shift()];
       }
       storage.setItem(storageKey, JSON.stringify(next));
+      memoryPendingRequests.set(memoryKey, key);
       return key;
     } catch {
       // Storage can be unavailable in private browsing or restricted webviews.
     }
   }
 
-  return createRequestKey();
+  const memoryKeyValue = memoryPendingRequests.get(memoryKey);
+  if (memoryKeyValue) return memoryKeyValue;
+  const key = createRequestKey();
+  memoryPendingRequests.set(memoryKey, key);
+  return key;
 }
 
 /** Removes only the completed request key, preserving other pending payloads. */
 export function clearIdempotencyKey(scope, requestKey) {
   const storage = getSessionStorage();
-  if (!storage || !requestKey) return;
+  if (!requestKey) return;
+  for (const [key, value] of memoryPendingRequests.entries()) {
+    if (key.startsWith(`${scope}:`) && value === requestKey) memoryPendingRequests.delete(key);
+  }
+  if (!storage) return;
 
   const storageKey = `${STORAGE_PREFIX}:${scope}`;
   try {
