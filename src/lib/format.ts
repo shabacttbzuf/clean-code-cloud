@@ -23,7 +23,20 @@ export function formatDateTime(iso: string | null | undefined): string {
 export function formatDate(iso: string | null | undefined): string {
   if (!iso) return "—";
   try {
-    return new Date(iso).toLocaleDateString("ar-EG", { dateStyle: "medium" });
+    // PostgreSQL DATE values are calendar dates, not UTC instants. Parsing
+    // YYYY-MM-DD with new Date(value) treats it as UTC and can display the
+    // previous day in time zones west of UTC.
+    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    const date = dateOnly
+      ? new Date(Number(dateOnly[1]), Number(dateOnly[2]) - 1, Number(dateOnly[3]))
+      : new Date(iso);
+    if (Number.isNaN(date.getTime())) return iso;
+    if (dateOnly && (
+      date.getFullYear() !== Number(dateOnly[1]) ||
+      date.getMonth() !== Number(dateOnly[2]) - 1 ||
+      date.getDate() !== Number(dateOnly[3])
+    )) return iso;
+    return date.toLocaleDateString("ar-EG", { dateStyle: "medium" });
   } catch {
     return iso;
   }
