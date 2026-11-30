@@ -99,7 +99,7 @@ test("role access and role-data failures have visible retry paths", () => {
 test("company detail route is registered and list actions navigate through the router", () => {
   assert.match(routeTree, /companies\.\$companyId/);
   assert.match(companyDetails, /createFileRoute\("\/_authenticated\/companies\/\$companyId"\)/);
-  assert.match(companies, /params=\{\(\) => \(\{ companyId: c\.id \} as never\)\}/);
+  assert.match(companies, /Link to="\/companies\/\$companyId" params=\{\(\) => \(\{ companyId: c\.id \}\)\}/);
   assert.doesNotMatch(companies, /href=\{"\/companies\/" \+ c\.id\}/);
 });
 
