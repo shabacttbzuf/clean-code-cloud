@@ -150,7 +150,9 @@
 141. `supabase/migrations/20261130203911_permission_override_target_role_security_gates.sql`
 142. `supabase/migrations/20261130204102_prevent_direct_expense_deletion.sql`
 
-**الإجمالي: 142 ترحيلاً.**
+143. `supabase/migrations/20261201010000_harden_purchase_rpc_numeric_and_supplier_validation.sql`
+
+**الإجمالي: 143 ترحيلاً.**
 
 ملاحظة مصالحة: ترحيل تحسين سياسات notification_reads طُبق مرة واحدة على الإنتاج بالإصدار `20261130194848`.
 ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق مرة واحدة على الإنتاج بالإصدار `20261130203911`.
