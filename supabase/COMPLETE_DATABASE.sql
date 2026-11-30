@@ -19557,7 +19557,7 @@ COMMIT;
 
 -- END MIGRATION: 20261128000200_harden_public_api_role_grants.sql
 
--- SOURCE MIGRATION: 20261130220000_optimize_notification_reads_rls_initplan.sql
+-- SOURCE MIGRATION: 20261130194848_optimize_notification_reads_rls_initplan.sql
 -- Policies added after the initial RLS optimization migration must also
 -- evaluate the JWT subject once per statement, not once per candidate row.
 -- This changes only expression evaluation; the authorization predicates remain
@@ -19604,4 +19604,4 @@ $$;
 
 COMMIT;
 
--- END MIGRATION: 20261130220000_optimize_notification_reads_rls_initplan.sql
+-- END MIGRATION: 20261130194848_optimize_notification_reads_rls_initplan.sql

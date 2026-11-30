@@ -156,6 +156,8 @@
 141. `supabase/migrations/20261128000200_harden_public_api_role_grants.sql`
 
 
-142. `supabase/migrations/20261130220000_optimize_notification_reads_rls_initplan.sql`
+142. `supabase/migrations/20261130194848_optimize_notification_reads_rls_initplan.sql`
 
 **الإجمالي: 142 ترحيلاً.**
+
+ملاحظة مصالحة: اسم ملف ترحيل تحسين سياسات notification_reads يطابق إصدار سجل الإنتاج `20261130194848`، وقد تم التحقق من تطبيقه مرة واحدة على المشروع الحي.
