@@ -16074,9 +16074,6 @@ COMMIT;
 
 -- SOURCE MIGRATION: 20261125070000_private_purchase_rpc_wrappers.sql
 -- =====================================================================
--- SOURCE MIGRATION: 20261201010000_harden_purchase_rpc_numeric_and_supplier_validation.sql
--- =====================================================================
-
 -- Preserve the already-private privileged implementations created by the
 -- baseline hardening migration. Replace their bodies with the latest permission-
 -- checked implementations rather than ALTER ... SET SCHEMA (which collides when
@@ -19627,7 +19624,8 @@ REVOKE DELETE ON TABLE public.expenses FROM PUBLIC, anon, authenticated;
 COMMIT;
 -- END MIGRATION: 20261130204102_prevent_direct_expense_deletion.sql
 
--- SOURCE MIGRATION: supabase/migrations/20261201010000_harden_purchase_rpc_numeric_and_supplier_validation.sql
+-- SOURCE MIGRATION: 20261201010000_harden_purchase_rpc_numeric_and_supplier_validation.sql
+-- =====================================================================
 -- Preserve the already-private privileged implementations created by the
 -- baseline hardening migration. Replace their bodies with the latest permission-
 -- checked implementations rather than ALTER ... SET SCHEMA (which collides when
