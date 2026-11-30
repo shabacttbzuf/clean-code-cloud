@@ -155,4 +155,7 @@
 
 141. `supabase/migrations/20261128000200_harden_public_api_role_grants.sql`
 
-**الإجمالي: 141 ترحيلاً.**
+
+142. `supabase/migrations/20261130220000_optimize_notification_reads_rls_initplan.sql`
+
+**الإجمالي: 142 ترحيلاً.**
