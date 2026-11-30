@@ -44,7 +44,7 @@ type InvRow = {
 };
 
 function InventoryPage() {
-  const { tenantId, isSuperOwner, membership, hasPermission } = useActiveTenant();
+  const { tenantId, userId, isSuperOwner, membership, hasPermission } = useActiveTenant();
   const qc = useQueryClient();
   const [branchId, setBranchId] = useState<string>(membership?.branch_id ?? "all");
   const [search, setSearch] = useState("");
@@ -67,7 +67,7 @@ function InventoryPage() {
   });
 
   const inventory = useQuery({
-    queryKey: ["inventory", tenantId, branchId],
+    queryKey: ["inventory", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", branchId, isSuperOwner],
     queryFn: async (): Promise<InvRow[]> => {
       // Base query: all products for tenant + optional filter by branch
       const products = await fetchAllRows<{ id: string; name: string; unit: string; min_stock: number }>(
