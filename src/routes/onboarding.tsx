@@ -1,6 +1,6 @@
 import { createFileRoute, redirect, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,7 @@ const taxSchema = z.coerce.number().min(0).max(100);
 
 function OnboardingPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { userId } = Route.useRouteContext();
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState("SAR");
@@ -64,7 +65,17 @@ function OnboardingPage() {
 
       return tenant.id;
     },
-    onSuccess: () => {
+    onSuccess: async (createdTenantId) => {
+      // The authenticated layout may still have a cached empty membership list
+      // from before onboarding. Persist the new active tenant and refresh that
+      // authorization source before navigating into protected dashboard routes.
+      try {
+        window.localStorage.setItem("ras-active-tenant", createdTenantId);
+      } catch {
+        // The membership refresh below still allows the hook to select the new tenant.
+      }
+      await queryClient.invalidateQueries({ queryKey: ["memberships", userId] });
+      await queryClient.invalidateQueries({ queryKey: ["tenant", createdTenantId] });
       toast.success("تم إنشاء المطعم بنجاح");
       navigate({ to: "/dashboard" });
     },
