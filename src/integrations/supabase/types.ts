@@ -2931,6 +2931,15 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      run_monthly_payroll: {
+        Args: {
+          _branch_id: string | null
+          _month: number
+          _tenant_id: string
+          _year: number
+        }
+        Returns: Json
+      }
       create_purchase_with_items: {
         Args: {
           _branch_id: string
