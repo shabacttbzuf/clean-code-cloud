@@ -806,10 +806,10 @@ function POSWorkspace() {
       setDeliveryPhone("");
       setDeliveryAddress("");
       setDeliveryFeeInput("0");
-      void qc.invalidateQueries({ queryKey: ["pos-restaurant-tables", tenantId, branchId] });
+      void qc.invalidateQueries({ queryKey: ["pos-restaurant-tables", tenantId] });
       qc.invalidateQueries({ queryKey: ["sales"] });
       qc.invalidateQueries({ queryKey: ["inventory"] });
-      qc.invalidateQueries({ queryKey: ["pos-inventory", tenantId, branchId] });
+      qc.invalidateQueries({ queryKey: ["pos-inventory", tenantId] });
       qc.invalidateQueries({ queryKey: ["inventory-movements"] });
     },
     onError: (e) => {
