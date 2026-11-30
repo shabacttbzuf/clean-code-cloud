@@ -42,7 +42,7 @@ const schema = z.object({
 });
 
 function CategoriesPage() {
-  const { tenantId, membership, isSuperOwner, hasPermission } = useActiveTenant();
+  const { tenantId, userId, membership, isSuperOwner, hasPermission } = useActiveTenant();
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
@@ -51,7 +51,7 @@ function CategoriesPage() {
   const canDeleteCategory = isSuperOwner || hasPermission("categories.delete") || hasPermission("categories.manage");
 
   const { data, isLoading } = useQuery({
-    queryKey: ["categories", tenantId],
+    queryKey: ["categories", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
     queryFn: async (): Promise<Category[]> => {
       const { data, error } = await supabase
         .from("categories")
