@@ -19971,7 +19971,7 @@ DECLARE
   v_bonus record;
   v_deduction record;
   v_attendance record;
-  v_existing_run_id uuid;
+  v_existing_created_by uuid;
   v_item_id uuid;
   v_bonus_ids uuid[];
   v_deduction_ids uuid[];
@@ -20090,17 +20090,32 @@ BEGIN
     hashtextextended(_tenant_id::text || ':' || _year::text || ':' || _month::text, 0)
   );
 
-  IF EXISTS (
-    SELECT 1
-    FROM public.payroll_runs pr
-    WHERE pr.tenant_id = _tenant_id
-      AND pr.branch_id IS NOT DISTINCT FROM _branch_id
-      AND pr.period_year = _year
-      AND pr.period_month = _month
-      AND pr.status <> 'rejected'
-  ) THEN
-    RAISE EXCEPTION 'Payroll cycle already exists for this tenant, branch, and period'
-      USING ERRCODE = '23505';
+  SELECT pr.id, pr.created_by
+    INTO v_run_id, v_existing_created_by
+  FROM public.payroll_runs pr
+  WHERE pr.tenant_id = _tenant_id
+    AND pr.branch_id IS NOT DISTINCT FROM _branch_id
+    AND pr.period_year = _year
+    AND pr.period_month = _month
+    AND pr.status <> 'rejected'
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_existing_created_by IS DISTINCT FROM v_actor_id THEN
+      RAISE EXCEPTION 'Payroll cycle already exists for this tenant, branch, and period'
+        USING ERRCODE = '23505';
+    END IF;
+
+    SELECT count(*)::integer
+      INTO v_employee_count
+    FROM public.payroll_items pi
+    WHERE pi.tenant_id = _tenant_id
+      AND pi.payroll_run_id = v_run_id;
+
+    RETURN jsonb_build_object(
+      'run_id', v_run_id,
+      'employees_count', v_employee_count
+    );
   END IF;
 
   INSERT INTO public.payroll_runs (
