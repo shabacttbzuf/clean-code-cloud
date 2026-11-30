@@ -6,8 +6,8 @@ const payrollPage = readFileSync(
   new URL("../src/routes/_authenticated/hr.payroll.tsx", import.meta.url),
   "utf8",
 );
-const payrollFunctions = readFileSync(
-  new URL("../src/lib/hr.functions.ts", import.meta.url),
+const payrollMigration = readFileSync(
+  new URL("../supabase/migrations/20261201030000_atomic_payroll_generation.sql", import.meta.url),
   "utf8",
 );
 
@@ -17,15 +17,14 @@ test("payroll generation uses the active authorized branch scope", () => {
   assert.match(payrollPage, /ضمن نطاق الفرع المحدد/);
 });
 
-test("server enforces company-wide and exact branch payroll membership", () => {
-  assert.match(payrollFunctions, /\.from\("user_roles"\)[\s\S]*?\.select\("branch_id, company_id, role"\)/);
-  assert.match(payrollFunctions, /supabase\.rpc\("is_super_owner"/);
-  assert.match(payrollFunctions, /membership\.branch_id === data\.branch_id/);
-  assert.match(payrollFunctions, /membership\.company_id === requestedBranch\.company_id/);
-  assert.match(payrollFunctions, /hasBranchMembership/);
-  assert.match(payrollFunctions, /hasCompanyMembership/);
-  assert.match(payrollFunctions, /hasCompanyWideMembership/);
-  assert.match(payrollFunctions, /requestedBranch\.is_active !== true/);
+test("database payroll generation enforces exact company and branch membership", () => {
+  assert.match(payrollMigration, /private\.has_permission\(v_actor_id, _tenant_id, 'payroll\.run'\)/);
+  assert.match(payrollMigration, /ur\.branch_id = _branch_id/);
+  assert.match(payrollMigration, /ur\.company_id = v_actor_company_id/);
+  assert.match(payrollMigration, /ur\.branch_id IS NULL/);
+  assert.match(payrollMigration, /b\.tenant_id = _tenant_id[\s\S]*b\.is_active = true/);
+  assert.match(payrollMigration, /v_is_super_owner/);
+  assert.match(payrollMigration, /v_is_tenant_owner/);
 });
 
 test("payroll query caches are isolated by user, tenant, company, and branch", () => {
