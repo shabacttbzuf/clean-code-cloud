@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(25);
+SELECT plan(31);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sales' AND column_name='idempotency_key' AND data_type='uuid'), 'sales stores a UUID idempotency key');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sales' AND column_name='idempotency_hash' AND data_type='text'), 'sales stores a request fingerprint');
@@ -34,6 +34,13 @@ SELECT ok(has_function_privilege('authenticated', 'public.create_purchase_with_i
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'POS retries serialize on the idempotency key');
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM%', 'promotion retries reject a reused key with a different payload');
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'purchase retries serialize on the idempotency key');
+
+SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_sales_idempotency_metadata' AND NOT tgisinternal), 'sales idempotency metadata has an immutability trigger');
+SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_purchases_idempotency_metadata' AND NOT tgisinternal), 'purchase idempotency metadata has an immutability trigger');
+SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), true, 'idempotency metadata guard is SECURITY DEFINER');
+SELECT like((SELECT prosrc FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), '%current_setting(''app.idempotency_write'', true)%', 'idempotency metadata guard requires the transaction-local write marker');
+SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)'::regprocedure), '%set_config(''app.idempotency_write'', ''true'', true)%', 'POS wrapper marks its one-time idempotency metadata write');
+SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)'::regprocedure), '%set_config(''app.idempotency_write'', ''true'', true)%', 'purchase wrapper marks its one-time idempotency metadata write');
 
 SELECT * FROM finish();
 ROLLBACK;
