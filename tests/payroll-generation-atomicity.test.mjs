@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync(new URL("../src/lib/hr.functions.ts", import.meta.url), "utf8");
+const databaseTypes = readFileSync(new URL("../src/integrations/supabase/types.ts", import.meta.url), "utf8");
 const migration = readFileSync(
   new URL("../supabase/migrations/20261201030000_atomic_payroll_generation.sql", import.meta.url),
   "utf8",
