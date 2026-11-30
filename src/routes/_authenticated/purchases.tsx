@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { clearIdempotencyKey, getOrCreateIdempotencyKey } from "@/lib/idempotency";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -386,20 +387,38 @@ function NewPurchaseDialog({
         if (!Number.isFinite(l.cost_price) || l.cost_price < 0) throw new Error(`سعر غير صالح لـ ${l.name}`);
       }
 
-      const { error } = await supabase.rpc("create_purchase_with_items", {
+      const purchaseItems = cleanLines.map((line) => ({
+        product_id: line.product_id,
+        quantity: line.quantity,
+        cost_price: line.cost_price,
+      }));
+      const purchaseArgs = {
         _tenant_id: tenantId,
         _branch_id: branchId,
         _user_id: userId,
         _supplier_id: supplierId === "none" ? null : supplierId,
         _reference: reference || null,
         _notes: notes || null,
-        _items: cleanLines.map((line) => ({
-          product_id: line.product_id,
-          quantity: line.quantity,
-          cost_price: line.cost_price,
-        })),
+        _items: purchaseItems,
+      };
+      const idempotencyScope = `purchase:${tenantId}:${branchId}:${userId}`;
+      const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, purchaseArgs);
+      const isMissingRpc = (error: { code?: string; message?: string } | null | undefined) =>
+        Boolean(error && (
+          error.code === "PGRST202" ||
+          /could not find the function|function public\.create_purchase_with_items_idempotent.*does not exist/i.test(error.message ?? "")
+        ));
+
+      let { error } = await (supabase.rpc as any)("create_purchase_with_items_idempotent", {
+        ...purchaseArgs,
+        _idempotency_key: idempotencyKey,
       });
+      if (isMissingRpc(error)) {
+        // Compatibility for databases awaiting the additive idempotency migration.
+        ({ error } = await supabase.rpc("create_purchase_with_items", purchaseArgs));
+      }
       if (error) throw error;
+      clearIdempotencyKey(idempotencyScope, idempotencyKey);
     },
     onSuccess: () => {
       toast.success("تم تسجيل الفاتورة");
