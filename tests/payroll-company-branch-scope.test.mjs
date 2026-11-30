@@ -8,7 +8,7 @@ const payroll = readFileSync(
 );
 
 test("payroll generation reads company scope as well as branch scope", () => {
-  assert.match(payroll, /FROM public\.profiles p[\s\S]*p\.company_id/);
+  assert.match(payroll, /SELECT p\\.company_id[\\s\\S]*FROM public\\.profiles p/);
   assert.match(payroll, /ur\.branch_id = _branch_id/);
   assert.match(payroll, /ur\.company_id = v_actor_company_id/);
   assert.match(payroll, /employee_branch\.company_id = v_actor_company_id/);
