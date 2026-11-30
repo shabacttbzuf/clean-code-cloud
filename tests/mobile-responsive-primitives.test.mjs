@@ -11,7 +11,7 @@ const styles = read("../src/styles.css");
 test("shared tables retain horizontal touch scrolling without removing design hooks", () => {
   assert.match(table, /data-design-table-container/);
   assert.match(table, /responsive-table-wrap/);
-  assert.match(styles, /\\[data-design-table-container\\]/);
+  assert.ok(styles.includes("[data-design-table-container]"));
   assert.match(styles, /overscroll-behavior-x:[ ]*contain/);
 });
 
