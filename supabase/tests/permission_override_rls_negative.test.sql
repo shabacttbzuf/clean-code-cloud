@@ -98,15 +98,15 @@ SELECT throws_ok(
 );
 
 SELECT throws_ok(
-  $INSERT INTO public.user_permission_overrides(tenant_id,user_id,permission_key,granted,granted_by)
-    VALUES ('00000000-0000-0000-0000-000000000161','00000000-0000-0000-0000-000000000156','permissions.manage',false,'00000000-0000-0000-0000-000000000152')$,
+  $$INSERT INTO public.user_permission_overrides(tenant_id,user_id,permission_key,granted,granted_by)
+    VALUES ('00000000-0000-0000-0000-000000000161','00000000-0000-0000-0000-000000000156','permissions.manage',false,'00000000-0000-0000-0000-000000000152')$$,
   '42501', NULL,
   'Manager cannot modify another manager account'
 );
 
 SELECT throws_ok(
-  $INSERT INTO public.user_permission_overrides(tenant_id,user_id,permission_key,granted,granted_by)
-    VALUES ('00000000-0000-0000-0000-000000000161','00000000-0000-0000-0000-000000000157','permissions.manage',false,'00000000-0000-0000-0000-000000000152')$,
+  $$INSERT INTO public.user_permission_overrides(tenant_id,user_id,permission_key,granted,granted_by)
+    VALUES ('00000000-0000-0000-0000-000000000161','00000000-0000-0000-0000-000000000157','permissions.manage',false,'00000000-0000-0000-0000-000000000152')$$,
   '42501', NULL,
   'Manager cannot modify an owner account'
 );
