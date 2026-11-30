@@ -23,3 +23,11 @@ test("tenant/company/branch scoped pages partition cached operational data", () 
     assert.match(read(path), pattern, name + " query cache must include user, company, and branch scope");
   }
 });
+
+test("scope-aware query keys keep their mutation invalidation prefixes", () => {
+  const pos = read("../src/routes/_authenticated/pos.tsx");
+  const sale = read("../src/routes/_authenticated/sales.$id.tsx");
+  assert.match(pos, /invalidateQueries\(\{ queryKey: \["pos-restaurant-tables", tenantId\] \}\)/);
+  assert.match(pos, /invalidateQueries\(\{ queryKey: \["pos-inventory", tenantId\] \}\)/);
+  assert.match(sale, /invalidateQueries\(\{ queryKey: \["sale", tenantId\] \}\)/);
+});
