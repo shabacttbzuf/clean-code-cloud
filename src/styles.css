@@ -323,8 +323,9 @@
   box-shadow: var(--shadow-card);
 }
 
-[data-design-table-container] {
+[data-design-table-container], .responsive-table-wrap {
   min-width: 0;
+  overscroll-behavior-x: contain;
   max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
