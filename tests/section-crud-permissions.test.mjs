@@ -109,7 +109,7 @@ test("operational pages use action-level controls rather than administrator-role
 
 test("expense deletion is deferred until an auditable void/reversal workflow exists", () => {
   const expensePage = source("expenses.tsx");
-  const deletionMigration = readFileSync(new URL("../supabase/migrations/20261125100000_prevent_direct_expense_deletion.sql", import.meta.url), "utf8");
+  const deletionMigration = readFileSync(new URL("../supabase/migrations/20261130204102_prevent_direct_expense_deletion.sql", import.meta.url), "utf8");
   assert.doesNotMatch(expensePage, /from\("expenses"\)\.delete\(/);
   assert.match(deletionMigration, /REVOKE DELETE ON TABLE public\.expenses/);
 });
@@ -125,9 +125,9 @@ test("complete database snapshot includes the section CRUD migration exactly onc
     "20261125030000_section_crud_permissions.sql",
     "20261125060000_audit_history_permission_reads.sql",
     "20261125070000_private_purchase_rpc_wrappers.sql",
-    "20261125080000_permission_override_write_gates.sql",
+    "20261130203911_permission_override_target_role_security_gates.sql",
     "20261125090000_sensitive_action_audit_triggers.sql",
-    "20261125100000_prevent_direct_expense_deletion.sql",
+    "20261130204102_prevent_direct_expense_deletion.sql",
     "20261125110000_prevent_product_history_deletion.sql",
     "20261126220000_inventory_adjustment_permission_and_branch_guard.sql"
   ]) {
