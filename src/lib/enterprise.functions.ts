@@ -324,6 +324,9 @@ export const upsertDepartment = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((data) => departmentInput.parse(data))
   .handler(async ({ data, context }) => {
+    if (!data.branch_id && !data.company_id) {
+      throw new Error("اختر الشركة أو الفرع قبل حفظ القسم.");
+    }
     await assertPermission(context.supabase, context.userId, data.tenant_id, data.id ? "departments.edit" : "departments.create", "departments.manage");
     const { error } = data.id
       ? await context.supabase.from("departments").update(data).eq("id", data.id)
