@@ -52,3 +52,16 @@ test("clearing a non-matching key cannot remove another pending request", () => 
   clearIdempotencyKey("purchase:t1:u1:b1", "not-the-key");
   assert.equal(getOrCreateIdempotencyKey("purchase:t1:u1:b1", { reference: "PO-1" }), key);
 });
+
+test("in-memory fallback reuses request keys when browser storage is unavailable", () => {
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: undefined,
+  });
+  const payload = { tenant_id: "t2", total: 40 };
+  const first = getOrCreateIdempotencyKey("purchase:t2:u2:b2", payload);
+  const retry = getOrCreateIdempotencyKey("purchase:t2:u2:b2", payload);
+  assert.equal(retry, first);
+  clearIdempotencyKey("purchase:t2:u2:b2", first);
+  assert.notEqual(getOrCreateIdempotencyKey("purchase:t2:u2:b2", payload), first);
+});
