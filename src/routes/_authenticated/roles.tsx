@@ -326,7 +326,11 @@ function RolesPage() {
             </>}
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setOpen(false)}>إلغاء</Button>
+            <Button variant="ghost" onClick={() => {
+              setOpen(false);
+              setEditingRole(null);
+              setForm({ name: "", description: "", copy_from_builtin: "", copy_from_custom: "" });
+            }}>إلغاء</Button>
             <Button disabled={!form.name.trim() || create.isPending || update.isPending} onClick={() => editingRole ? update.mutate() : create.mutate()}>
               {(create.isPending || update.isPending) && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
               {editingRole ? "حفظ التعديلات" : "إنشاء"}
