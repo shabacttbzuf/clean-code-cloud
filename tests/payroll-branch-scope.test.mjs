@@ -17,12 +17,15 @@ test("payroll generation uses the active authorized branch scope", () => {
   assert.match(payrollPage, /ضمن نطاق الفرع المحدد/);
 });
 
-test("server rejects tenant-wide or foreign-branch payroll requests from branch-bound users", () => {
-  assert.match(payrollFunctions, /\.from\("user_roles"\)[\s\S]*?\.eq\("user_id", context\.userId\)[\s\S]*?\.eq\("tenant_id", data\.tenant_id\)/);
-  assert.match(payrollFunctions, /const isBranchBound =/);
+test("server enforces company-wide and exact branch payroll membership", () => {
+  assert.match(payrollFunctions, /\.from\("user_roles"\)[\s\S]*?\.select\("branch_id, company_id, role"\)/);
   assert.match(payrollFunctions, /supabase\.rpc\("is_super_owner"/);
-  assert.match(payrollFunctions, /isSuperOwner !== true && isBranchBound/);
-  assert.match(payrollFunctions, /isBranchBound && \(!data\.branch_id \|\| !actorBranchIds\.includes\(data\.branch_id\)\)/);
+  assert.match(payrollFunctions, /membership\.branch_id === data\.branch_id/);
+  assert.match(payrollFunctions, /membership\.company_id === requestedBranch\.company_id/);
+  assert.match(payrollFunctions, /hasBranchMembership/);
+  assert.match(payrollFunctions, /hasCompanyMembership/);
+  assert.match(payrollFunctions, /hasCompanyWideMembership/);
+  assert.match(payrollFunctions, /requestedBranch\.is_active !== true/);
 });
 
 test("payroll query caches are isolated by user, tenant, company, and branch", () => {
