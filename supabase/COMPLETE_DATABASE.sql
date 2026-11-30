@@ -19906,3 +19906,33 @@ GRANT EXECUTE ON FUNCTION public.create_purchase_return(uuid, uuid, text, jsonb)
 COMMIT;
 
 -- END MIGRATION: 20261201010000_harden_purchase_rpc_numeric_and_supplier_validation.sql
+
+
+
+-- =====================================================================
+-- SOURCE MIGRATION: 20261201020000_allow_payroll_rerun_after_rejection.sql
+-- =====================================================================
+
+-- Preserve rejected payroll runs as audit history while allowing a corrected
+-- run for the same tenant/branch/period. The partial unique indexes keep active
+-- runs idempotent under concurrent requests.
+BEGIN;
+
+ALTER TABLE public.payroll_runs
+  DROP CONSTRAINT IF EXISTS payroll_runs_tenant_id_branch_id_period_year_period_month_key;
+
+DROP INDEX IF EXISTS public.uq_payroll_runs_tenant_branch_period;
+DROP INDEX IF EXISTS public.uq_payroll_runs_tenant_unbranched_period;
+
+CREATE UNIQUE INDEX uq_payroll_runs_tenant_branch_period
+  ON public.payroll_runs (tenant_id, branch_id, period_year, period_month)
+  WHERE branch_id IS NOT NULL AND status <> 'rejected';
+
+CREATE UNIQUE INDEX uq_payroll_runs_tenant_unbranched_period
+  ON public.payroll_runs (tenant_id, period_year, period_month)
+  WHERE branch_id IS NULL AND status <> 'rejected';
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201020000_allow_payroll_rerun_after_rejection.sql
