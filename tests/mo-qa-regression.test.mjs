@@ -96,7 +96,7 @@ test("role access and role-data failures have visible retry paths", () => {
   assert.match(roles, /permsQ\.isError \|\| rolePermsQ\.isError/);
 });
 
-test("company detail route is registered and list actions navigate through the router", () => {
+test("company detail route is registered and list actions open the selected company", () => {
   assert.match(routeTree, /companies\.\$companyId/);
   assert.match(companyDetails, /createFileRoute\("\/_authenticated\/companies\/\$companyId"\)/);
   assert.match(companies, /<a href=\{`\/companies\/\$\{encodeURIComponent\(c\.id\)\}`\}/);
