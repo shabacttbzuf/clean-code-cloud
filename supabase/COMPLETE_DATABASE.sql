@@ -16109,6 +16109,17 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.branches
+    WHERE id = _branch_id
+      AND tenant_id = _tenant_id
+      AND is_active = true
+  ) THEN
+    RAISE EXCEPTION 'Purchase branch does not belong to the requested tenant or is inactive'
+      USING ERRCODE = '23503';
+  END IF;
+
   IF NOT (
     (
       public.has_permission(auth.uid(), _tenant_id, 'purchases.create')
