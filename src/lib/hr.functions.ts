@@ -121,6 +121,8 @@ export const runMonthlyPayroll = createServerFn({ method: "POST" })
       .eq("period_year", data.year)
       .eq("period_month", data.month);
     existQ = data.branch_id ? existQ.eq("branch_id", data.branch_id) : existQ.is("branch_id", null);
+    // Rejected runs are retained for audit but must not block a corrected rerun.
+    existQ = existQ.neq("status", "rejected");
     const { data: existing, error: existingError } = await existQ.maybeSingle();
     if (existingError) throw new Error(existingError.message);
     if (existing) throw new Error("دورة الرواتب لهذا الشهر موجودة مسبقاً");

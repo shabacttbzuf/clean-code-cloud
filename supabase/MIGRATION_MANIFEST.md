@@ -152,7 +152,9 @@
 
 143. `supabase/migrations/20261201010000_harden_purchase_rpc_numeric_and_supplier_validation.sql`
 
-**الإجمالي: 143 ترحيلاً.**
+144. `supabase/migrations/20261201020000_allow_payroll_rerun_after_rejection.sql`
+
+**الإجمالي: 144 ترحيلاً.**
 
 ملاحظة مصالحة: ترحيل تحسين سياسات notification_reads طُبق مرة واحدة على الإنتاج بالإصدار `20261130194848`.
 ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق مرة واحدة على الإنتاج بالإصدار `20261130203911`.
