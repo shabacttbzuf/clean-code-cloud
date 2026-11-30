@@ -20173,6 +20173,11 @@ BEGIN
      ORDER BY e.id
      FOR SHARE OF e
   LOOP
+    IF coalesce(v_employee.working_hours_per_day, 8)::text IN ('NaN', 'Infinity', '-Infinity')
+       OR coalesce(v_employee.daily_salary, 0)::text IN ('NaN', 'Infinity', '-Infinity')
+       OR coalesce(v_employee.hourly_salary, 0)::text IN ('NaN', 'Infinity', '-Infinity') THEN
+      RAISE EXCEPTION 'Invalid salary rate configuration for employee %', v_employee.id USING ERRCODE = '22003';
+    END IF;
     v_working_days := greatest(1, coalesce(nullif(v_employee.working_days_per_month, 0), 26));
     v_working_hours := greatest(1, coalesce(nullif(v_employee.working_hours_per_day, 0), 8));
     v_base_monthly := coalesce(v_employee.base_salary, 0);
@@ -20206,7 +20211,10 @@ BEGIN
     LOOP
       IF coalesce(v_attendance.hours_worked, 0) < 0
          OR coalesce(v_attendance.late_minutes, 0) < 0
-         OR coalesce(v_attendance.overtime_hours, 0) < 0 THEN
+         OR coalesce(v_attendance.overtime_hours, 0) < 0
+         OR coalesce(v_attendance.hours_worked, 0)::text IN ('NaN', 'Infinity', '-Infinity')
+         OR coalesce(v_attendance.late_minutes, 0)::text IN ('NaN', 'Infinity', '-Infinity')
+         OR coalesce(v_attendance.overtime_hours, 0)::text IN ('NaN', 'Infinity', '-Infinity') THEN
         RAISE EXCEPTION 'Invalid attendance value for employee %', v_employee.id USING ERRCODE = '22003';
       END IF;
       v_present_days := v_present_days
