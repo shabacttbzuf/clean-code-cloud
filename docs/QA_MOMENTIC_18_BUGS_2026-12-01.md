@@ -33,7 +33,7 @@ The owner approved using all 18 findings in the cited Mo session as the official
 | MO-06 | Roles page remains on spinner after requests fail | Tenant bootstrap / roles query error states | Authorization query timeouts + retry/error states added; CI pending |
 | MO-07 | First-restaurant onboarding ends in permission-denied loop | Atomic tenant onboarding / membership bootstrap | Membership refresh added; CI pending |
 | MO-08 | Profile cannot read POS password configured status | POS access status server function / grants | Server client now accepts SUPABASE_SECRET_KEY and VITE_SUPABASE_URL fallbacks; Vercel env verification still required |
-| MO-09 | Company View Details appears to open a duplicate list | Company detail route / deployed route manifest | Router Link navigation added; CI pending |
+| MO-09 | Company View Details appears to open a duplicate list | Company detail route / deployed route manifest | Detail route exists in source and generated route tree; URL-encoded link retained; staging/Mo retest required |
 | MO-10 | Reports excludes general (NULL branch) expenses from all-branches total | Report expense query and aggregation | General-expense query scope corrected; CI pending |
 | MO-11 | Saved expense date displays as previous calendar day | Date-only parsing/formatting | Date-only formatter corrected; regression test added |
 | MO-12 | Refreshing tables without a selected branch produces a load error | Tables empty-selection state | No-branch refresh guarded; CI pending |
@@ -53,7 +53,7 @@ These are source-level observations, not yet confirmed root causes:
 3. `src/routes/_authenticated/expenses.tsx` stores the date input as a date-only `YYYY-MM-DD` value. `src/lib/format.ts` currently formats all date strings via `new Date(value)`, which can shift date-only values across time zones.
 4. `src/routes/_authenticated/departments.tsx` initializes a new department with an empty object; the form permits both `branch_id` and `company_id` to be null. Migration `20261118000004_tighten_company_compound_scope_checks.sql` requires at least one scope unless the caller is Super Owner. Resolve with a safe company default or clear Arabic validation; never weaken the policy.
 5. `src/routes/_authenticated/categories.tsx` initializes the dialog's local state from `initial` but does not key/remount it when the selected category changes, which can preserve an empty initial state.
-6. `src/routes/_authenticated/companies.$companyId.tsx` exists on repository `main` and contains a real company details page. Verify the deployed route tree/build before altering the page implementation.
+6. `src/routes/_authenticated/companies.$companyId.tsx` exists on repository `main`, and the generated route tree registers it. The company card links now URL-encode the selected company ID. The duplicate-list behavior is not considered fixed until it is reproduced or cleared on the deployed staging build.
 7. The table page already disables table queries until `branchId` is nonempty, but the initial empty branch state and refresh control still need explicit empty-selection handling.
 
 ## Current repair branch status
