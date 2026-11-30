@@ -30,8 +30,8 @@ export const runMonthlyPayroll = createServerFn({ method: "POST" })
     const supabase = context.supabase;
 
     // Enforce the actual tenant/company/branch membership, not just the
-    // branch_id field. A company-scoped manager has branch_id = null too,
-    // but must never be allowed to create a tenant-wide payroll run.
+    // branch_id field. Company-wide runs are permitted only for a matching
+    // company membership; underlying HR reads remain protected by company RLS.
     const { data: actorMemberships, error: membershipError } = await supabase
       .from("user_roles")
       .select("branch_id, company_id, role")
