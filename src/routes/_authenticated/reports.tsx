@@ -135,8 +135,11 @@ function ReportsPage() {
           if (branchId !== "all") query = query.eq("branch_id", branchId);
           else if (!isSuperOwner || companyId !== "all") {
             const allowedBranchIds = (branchesQuery.data ?? []).map((branch) => branch.id);
-            if (allowedBranchIds.length === 0) return Promise.resolve({ data: [], error: null });
-            query = query.in("branch_id", allowedBranchIds);
+            // General expenses have no branch_id. RLS still restricts which
+            // branchless rows this authenticated user can read.
+            query = allowedBranchIds.length
+              ? query.or(`branch_id.is.null,branch_id.in.(${allowedBranchIds.join(",")})`)
+              : query.is("branch_id", null);
           }
           return query.order("paid_at", { ascending: false }).range(pageFrom, pageTo);
         }) : Promise.resolve([]),
@@ -226,9 +229,8 @@ function ReportsPage() {
           if (branchId !== "all") query = query.eq("branch_id", branchId);
           else if (!isSuperOwner || companyId !== "all") {
             const allowedBranchIds = (branchesQuery.data ?? []).map((branch) => branch.id);
-            query = allowedBranchIds.length
-              ? query.or(`branch_id.is.null,branch_id.in.(${allowedBranchIds.join(",")})`)
-              : query.is("branch_id", null);
+            if (allowedBranchIds.length === 0) return Promise.resolve({ data: [], error: null });
+            query = query.in("branch_id", allowedBranchIds);
           }
           return query.range(pageFrom, pageTo);
         }) : Promise.resolve([]),
@@ -311,8 +313,11 @@ function ReportsPage() {
           if (branchId !== "all") query = query.eq("branch_id", branchId);
           else if (!isSuperOwner || companyId !== "all") {
             const allowedBranchIds = (branchesQuery.data ?? []).map((branch) => branch.id);
-            if (allowedBranchIds.length === 0) return Promise.resolve({ data: [], error: null });
-            query = query.in("branch_id", allowedBranchIds);
+            // General expenses have no branch_id. RLS still restricts which
+            // branchless rows this authenticated user can read.
+            query = allowedBranchIds.length
+              ? query.or(`branch_id.is.null,branch_id.in.(${allowedBranchIds.join(",")})`)
+              : query.is("branch_id", null);
           }
           return query.range(pageFrom, pageTo);
         }) : Promise.resolve([]),
