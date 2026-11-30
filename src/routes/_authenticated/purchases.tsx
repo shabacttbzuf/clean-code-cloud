@@ -48,7 +48,7 @@ function PurchasesPage() {
   const canReturn = isSuperOwner || hasPermission("purchases.returns.create") || hasPermission("purchases.manage");
 
   const purchases = useQuery({
-    queryKey: ["purchases", tenantId],
+    queryKey: ["purchases", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
     queryFn: async () => {
       const baseList = await fetchAllRows<Omit<PurchaseRow, "returned_total">>(
         supabase.from("purchases")
@@ -196,6 +196,7 @@ function PurchasesPage() {
 function PurchaseReturnDialog({
   open, purchaseId, tenantId, canReturn, onDone, onCancel,
 }: { open: boolean; purchaseId: string; tenantId: string; canReturn: boolean; onDone: () => void; onCancel: () => void }) {
+  const { userId: returnUserId, membership: returnMembership, isSuperOwner: returnIsSuperOwner } = useActiveTenant();
   const [reason, setReason] = useState("");
   const [quantities, setQuantities] = useState<Record<string, string>>({});
 
@@ -210,7 +211,7 @@ function PurchaseReturnDialog({
   }, [open, reason, quantities]);
 
   const purchaseLines = useQuery({
-    queryKey: ["purchase-return-lines", purchaseId],
+    queryKey: ["purchase-return-lines", tenantId, returnUserId, returnMembership?.company_id ?? "tenant", returnMembership?.branch_id ?? "all", returnIsSuperOwner, purchaseId],
     queryFn: async () => {
       const { data: lines, error } = await supabase.from("purchase_items")
         .select("id, product_id, quantity, cost_price").eq("purchase_id", purchaseId);
@@ -298,6 +299,7 @@ function PurchaseReturnDialog({
 function NewPurchaseDialog({
   open, onDone, tenantId, userId, defaultBranchId, companyId, canCreate,
 }: { open: boolean; onDone: () => void; tenantId: string; userId: string; defaultBranchId: string | null; companyId: string | null; canCreate: boolean }) {
+  const { membership: purchaseMembership, isSuperOwner: purchaseIsSuperOwner } = useActiveTenant();
   const [branchId, setBranchId] = useState<string>(defaultBranchId ?? "");
   const [supplierId, setSupplierId] = useState<string>("none");
   const [reference, setReference] = useState("");
@@ -306,7 +308,7 @@ function NewPurchaseDialog({
   const [addProdId, setAddProdId] = useState<string>("");
 
   const branches = useQuery({
-    queryKey: ["branches-active-purchase", tenantId, defaultBranchId, companyId],
+    queryKey: ["branches-active-purchase", tenantId, userId, purchaseMembership?.company_id ?? "tenant", purchaseMembership?.branch_id ?? "all", defaultBranchId, companyId, purchaseIsSuperOwner],
     queryFn: async () => {
       let query = supabase.from("branches").select("id, name").eq("tenant_id", tenantId).eq("is_active", true);
       if (defaultBranchId) query = query.eq("id", defaultBranchId);
@@ -317,14 +319,14 @@ function NewPurchaseDialog({
     },
   });
   const suppliers = useQuery({
-    queryKey: ["suppliers-min", tenantId],
+    queryKey: ["suppliers-min", tenantId, userId, purchaseMembership?.company_id ?? "tenant", purchaseMembership?.branch_id ?? "all", purchaseIsSuperOwner],
     queryFn: async () => {
       const { data } = await supabase.from("suppliers").select("id, name").eq("tenant_id", tenantId).eq("is_active", true);
       return (data ?? []) as Array<{ id: string; name: string }>;
     },
   });
   const products = useQuery({
-    queryKey: ["products-purchase", tenantId],
+    queryKey: ["products-purchase", tenantId, userId, purchaseMembership?.company_id ?? "tenant", purchaseMembership?.branch_id ?? "all", purchaseIsSuperOwner],
     queryFn: async (): Promise<Product[]> => {
       const { data } = await supabase.from("products").select("id, name, unit, cost_price").eq("tenant_id", tenantId).eq("is_active", true).order("name");
       return (data ?? []).map((p) => ({ ...(p as { id: string; name: string; unit: string; cost_price: number }) }));
