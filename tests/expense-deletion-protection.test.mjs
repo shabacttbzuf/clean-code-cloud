@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const page = readFileSync(new URL("../src/routes/_authenticated/expenses.tsx", import.meta.url), "utf8");
-const migration = readFileSync(new URL("../supabase/migrations/20261125100000_prevent_direct_expense_deletion.sql", import.meta.url), "utf8");
+const migration = readFileSync(new URL("../supabase/migrations/20261130204102_prevent_direct_expense_deletion.sql", import.meta.url), "utf8");
 
 test("financial expense records are not physically deleted from the UI", () => {
   assert.doesNotMatch(page, /from\("expenses"\)\.delete\(/);
