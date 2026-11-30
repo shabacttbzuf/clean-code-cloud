@@ -124,7 +124,7 @@
 118. `supabase/migrations/20261125030000_section_crud_permissions.sql`
 119. `supabase/migrations/20261125060000_audit_history_permission_reads.sql`
 120. `supabase/migrations/20261125070000_private_purchase_rpc_wrappers.sql`
-121. `supabase/migrations/20261125080000_permission_override_write_gates.sql`
+121. `supabase/migrations/20261130203911_permission_override_target_role_security_gates.sql`
 122. `supabase/migrations/20261125090000_sensitive_action_audit_triggers.sql`
 123. `supabase/migrations/20261125100000_prevent_direct_expense_deletion.sql`
 124. `supabase/migrations/20261125110000_prevent_product_history_deletion.sql`
@@ -161,3 +161,6 @@
 **الإجمالي: 142 ترحيلاً.**
 
 ملاحظة مصالحة: اسم ملف ترحيل تحسين سياسات notification_reads يطابق إصدار سجل الإنتاج `20261130194848`، وقد تم التحقق من تطبيقه مرة واحدة على المشروع الحي.
+
+
+ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق على مشروع الإنتاج مرة واحدة بالإصدار 20261130203911، واسم الملف يطابق سجل Supabase.
