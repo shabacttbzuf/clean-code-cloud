@@ -16342,7 +16342,7 @@ GRANT EXECUTE ON FUNCTION public.create_purchase_return(uuid, uuid, text, jsonb)
 COMMIT;
 -- END MIGRATION: 20261125070000_private_purchase_rpc_wrappers.sql
 
--- SOURCE MIGRATION: 20261125080000_permission_override_write_gates.sql
+-- SOURCE MIGRATION: 20261130203911_permission_override_target_role_security_gates.sql
 -- Direct Data API writes to permission overrides must enforce the same
 -- authority checks as the validated setUserPermission server action.
 -- These restrictive policies are ANDed with existing role/tenant policies.
@@ -16534,7 +16534,7 @@ USING (
 );
 
 COMMIT;
--- END MIGRATION: 20261125080000_permission_override_write_gates.sql
+-- END MIGRATION: 20261130203911_permission_override_target_role_security_gates.sql
 
 -- SOURCE MIGRATION: 20261125090000_sensitive_action_audit_triggers.sql
 -- Extend the existing audit trail to permission-default, refund/return,
