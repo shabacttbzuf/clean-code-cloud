@@ -1,0 +1,36 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const migration = readFileSync(
+  new URL("../supabase/migrations/20261201060000_pos_purchase_idempotency.sql", import.meta.url),
+  "utf8",
+);
+const pos = readFileSync(new URL("../src/routes/_authenticated/pos.tsx", import.meta.url), "utf8");
+const purchases = readFileSync(new URL("../src/routes/_authenticated/purchases.tsx", import.meta.url), "utf8");
+
+test("POS checkout uses stable request keys for standard and promotional sales", () => {
+  assert.match(pos, /getOrCreateIdempotencyKey/);
+  assert.match(pos, /create_pos_order_idempotent/);
+  assert.match(pos, /create_pos_order_with_promotion_idempotent/);
+  assert.match(pos, /_idempotency_key: idempotencyKey/);
+  assert.match(pos, /clearIdempotencyKey\(idempotencyScope, idempotencyKey\)/);
+  assert.match(pos, /"create_pos_order"/);
+});
+
+test("purchase submission reuses a request key and retains old database compatibility", () => {
+  assert.match(purchases, /getOrCreateIdempotencyKey/);
+  assert.match(purchases, /create_purchase_with_items_idempotent/);
+  assert.match(purchases, /_idempotency_key: idempotencyKey/);
+  assert.match(purchases, /"create_purchase_with_items"/);
+  assert.match(purchases, /clearIdempotencyKey\(idempotencyScope, idempotencyKey\)/);
+});
+
+test("database idempotency stores unique keys and rejects mismatched request reuse", () => {
+  assert.match(migration, /sales_tenant_cashier_idempotency_key_uidx/);
+  assert.match(migration, /purchases_tenant_user_idempotency_key_uidx/);
+  assert.match(migration, /idempotency_hash IS DISTINCT FROM v_request_hash/);
+  assert.match(migration, /pg_advisory_xact_lock/);
+  assert.match(migration, /private\.create_pos_order_with_promotion/);
+  assert.match(migration, /private\.create_purchase_with_items/);
+});
