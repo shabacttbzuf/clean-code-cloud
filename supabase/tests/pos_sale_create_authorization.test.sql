@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(8);
+SELECT plan(9);
 
 SELECT ok(
   EXISTS (
@@ -54,6 +54,12 @@ SELECT like(
 SELECT ok(
   NOT has_function_privilege('anon', 'private.enforce_sale_create_authorization()', 'EXECUTE'),
   'anon cannot invoke the trigger function directly'
+);
+
+SELECT like(
+  (SELECT prosrc FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
+  '%session_user IN (''postgres'', ''supabase_admin'')%',
+  'trusted database maintenance and service-role inserts remain supported'
 );
 
 SELECT * FROM finish();
