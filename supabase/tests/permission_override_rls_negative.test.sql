@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(5);
+SELECT plan(7);
 
 -- Isolated tenant fixture: branch manager, same-branch employee, cross-branch
 -- employee, and a protected Super Owner account.
@@ -12,7 +12,9 @@ INSERT INTO auth.users (
   ('00000000-0000-0000-0000-000000000152','authenticated','authenticated','stage15-manager@example.invalid','',now(),'{}','{}',now(),now()),
   ('00000000-0000-0000-0000-000000000153','authenticated','authenticated','stage15-employee@example.invalid','',now(),'{}','{}',now(),now()),
   ('00000000-0000-0000-0000-000000000154','authenticated','authenticated','stage15-other-branch@example.invalid','',now(),'{}','{}',now(),now()),
-  ('00000000-0000-0000-0000-000000000155','authenticated','authenticated','stage15-super-owner@example.invalid','',now(),'{}','{}',now(),now());
+  ('00000000-0000-0000-0000-000000000155','authenticated','authenticated','stage15-super-owner@example.invalid','',now(),'{}','{}',now(),now()),
+  ('00000000-0000-0000-0000-000000000156','authenticated','authenticated','stage15-other-manager@example.invalid','',now(),'{}','{}',now(),now()),
+  ('00000000-0000-0000-0000-000000000157','authenticated','authenticated','stage15-other-owner@example.invalid','',now(),'{}','{}',now(),now());
 
 INSERT INTO public.tenants(id, name, owner_id)
 VALUES ('00000000-0000-0000-0000-000000000161','Stage 15 permission test','00000000-0000-0000-0000-000000000151');
@@ -35,7 +37,9 @@ VALUES
   ('00000000-0000-0000-0000-000000000152','00000000-0000-0000-0000-000000000161','manager','00000000-0000-0000-0000-000000000181','00000000-0000-0000-0000-000000000171','00000000-0000-0000-0000-000000000151'),
   ('00000000-0000-0000-0000-000000000153','00000000-0000-0000-0000-000000000161','cashier','00000000-0000-0000-0000-000000000181','00000000-0000-0000-0000-000000000171','00000000-0000-0000-0000-000000000152'),
   ('00000000-0000-0000-0000-000000000154','00000000-0000-0000-0000-000000000161','cashier','00000000-0000-0000-0000-000000000182','00000000-0000-0000-0000-000000000171','00000000-0000-0000-0000-000000000152'),
-  ('00000000-0000-0000-0000-000000000155','00000000-0000-0000-0000-000000000161','cashier','00000000-0000-0000-0000-000000000181','00000000-0000-0000-0000-000000000171','00000000-0000-0000-0000-000000000152');
+  ('00000000-0000-0000-0000-000000000155','00000000-0000-0000-0000-000000000161','cashier','00000000-0000-0000-0000-000000000181','00000000-0000-0000-0000-000000000171','00000000-0000-0000-0000-000000000152'),
+  ('00000000-0000-0000-0000-000000000156','00000000-0000-0000-0000-000000000161','manager','00000000-0000-0000-0000-000000000181','00000000-0000-0000-0000-000000000171','00000000-0000-0000-0000-000000000151'),
+  ('00000000-0000-0000-0000-000000000157','00000000-0000-0000-0000-000000000161','owner','00000000-0000-0000-0000-000000000181','00000000-0000-0000-0000-000000000171','00000000-0000-0000-0000-000000000151');
 
 INSERT INTO public.super_owners(user_id, granted_by, notes)
 VALUES ('00000000-0000-0000-0000-000000000155','00000000-0000-0000-0000-000000000151','Stage 15 RLS fixture');
@@ -91,6 +95,20 @@ SELECT throws_ok(
     VALUES ('00000000-0000-0000-0000-000000000161','00000000-0000-0000-0000-000000000155','permissions.manage',false,'00000000-0000-0000-0000-000000000152')$$,
   '42501', NULL,
   'Manager cannot modify the Super Owner account'
+);
+
+SELECT throws_ok(
+  $$INSERT INTO public.user_permission_overrides(tenant_id,user_id,permission_key,granted,granted_by)
+    VALUES ('00000000-0000-0000-0000-000000000161','00000000-0000-0000-0000-000000000156','permissions.manage',false,'00000000-0000-0000-0000-000000000152')$$,
+  '42501', NULL,
+  'Manager cannot modify another manager account'
+);
+
+SELECT throws_ok(
+  $$INSERT INTO public.user_permission_overrides(tenant_id,user_id,permission_key,granted,granted_by)
+    VALUES ('00000000-0000-0000-0000-000000000161','00000000-0000-0000-0000-000000000157','permissions.manage',false,'00000000-0000-0000-0000-000000000152')$$,
+  '42501', NULL,
+  'Manager cannot modify an owner account'
 );
 
 RESET ROLE;
