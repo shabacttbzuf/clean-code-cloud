@@ -99,7 +99,8 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
-  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+  RAISE EXCEPTION 'Unexpected table for payroll financial-history guard: %', TG_TABLE_NAME
+    USING ERRCODE = '55000';
 END;
 $function$;
 
