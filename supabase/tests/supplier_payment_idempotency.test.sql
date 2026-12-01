@@ -8,14 +8,14 @@ SELECT ok(to_regprocedure('private.supplier_payment_request_hash(uuid,uuid,uuid,
 SELECT ok(to_regprocedure('public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)') IS NOT NULL, 'idempotent supplier payment RPC exists');
 
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), true, 'supplier payment wrapper is SECURITY DEFINER');
-SELECT like((SELECT proconfig::text FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%search_path=pg_catalog, public, private, auth, pg_temp%', 'supplier payment wrapper pins a safe search_path');
+SELECT alike((SELECT proconfig::text FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%search_path=pg_catalog, public, private, auth, pg_temp%', 'supplier payment wrapper pins a safe search_path');
 
 SELECT ok(has_function_privilege('authenticated','public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)','EXECUTE'), 'authenticated users can execute supplier payment wrapper');
 SELECT ok(NOT has_function_privilege('anon','public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)','EXECUTE'), 'anon cannot execute supplier payment wrapper');
 
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'supplier payment retries serialize on request key');
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'supplier payment key reuse with different payload is rejected');
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%v_supplier.is_active%', 'supplier payment requires an active supplier');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'supplier payment retries serialize on request key');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'supplier payment key reuse with different payload is rejected');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%v_supplier.is_active%', 'supplier payment requires an active supplier');
 SELECT ok(
   EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_supplier_payments_idempotency_insert' AND NOT tgisinternal)
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_supplier_payments_idempotency_metadata' AND NOT tgisinternal)
@@ -24,17 +24,17 @@ SELECT ok(
 );
 
 
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure),
   '%v_session.status <> ''open''%',
   'cash supplier payments require an open session belonging to the selected branch'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure),
   '%v_session.cashier_id <> v_actor_id%',
   'cash supplier payments cannot use another cashier session without tenant admin authority'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure),
   '%NOT v_supplier.is_active%',
   'inactive suppliers cannot receive new payments'
