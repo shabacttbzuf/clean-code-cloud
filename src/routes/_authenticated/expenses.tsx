@@ -14,6 +14,7 @@ import { Loader2, Plus, DollarSign } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { formatMoney, formatDate } from "@/lib/format";
+import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotency.mjs";
 
 export const Route = createFileRoute("/_authenticated/expenses")({ component: Page });
 
