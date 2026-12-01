@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(14);
+SELECT plan(15);
 
 SELECT ok(
   to_regprocedure('private.run_monthly_payroll(uuid,uuid,integer,integer)') IS NOT NULL,
@@ -80,6 +80,14 @@ SELECT ok(
   (SELECT position('v_existing_created_by IS DISTINCT FROM v_actor_id' in prosrc) > 0
    FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
   'same actor retries return the existing run instead of creating duplicates'
+);
+
+SELECT ok(
+  (SELECT position('v_employee_count = 0' in prosrc) > 0
+      AND position('v_existing_run_gross IS DISTINCT FROM v_existing_items_gross' in prosrc) > 0
+      AND position('v_existing_run_net IS DISTINCT FROM v_existing_items_net' in prosrc) > 0
+   FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
+  'legacy incomplete or total-mismatched runs fail closed instead of being returned as successful retries'
 );
 
 SELECT * FROM finish();
