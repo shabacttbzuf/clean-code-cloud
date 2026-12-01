@@ -9,6 +9,10 @@ const migration = readFileSync(
 const pos = readFileSync(new URL("../src/routes/_authenticated/pos.tsx", import.meta.url), "utf8");
 const purchases = readFileSync(new URL("../src/routes/_authenticated/purchases.tsx", import.meta.url), "utf8");
 
+const standardPosWrapper = migration.split("CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent")[1]?.split("$function$;")[0] ?? "";
+const promotionPosWrapper = migration.split("CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent")[1]?.split("$function$;")[0] ?? "";
+const purchaseWrapper = migration.split("CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent")[1]?.split("$function$;")[0] ?? "";
+
 test("POS checkout uses stable request keys for standard and promotional sales", () => {
   assert.match(pos, /getOrCreateIdempotencyKey/);
   assert.match(pos, /create_pos_order_idempotent/);
@@ -38,4 +42,16 @@ test("database idempotency stores unique keys and rejects mismatched request reu
   assert.match(migration, /set_config\(\x27app.idempotency_write\x27, \x27true\x27, true\)/);
   assert.match(migration, /private\.create_pos_order_with_promotion/);
   assert.match(migration, /private\.create_purchase_with_items/);
+});
+
+test("all three idempotency wrappers set the transaction-local metadata guard before updating", () => {
+  const marker = /set_config\\('app\\.idempotency_write', 'true', true\\)/g;
+  for (const [name, wrapper] of [
+    ["standard POS", standardPosWrapper],
+    ["promotion POS", promotionPosWrapper],
+    ["purchase", purchaseWrapper],
+  ]) {
+    assert.ok(wrapper.includes("UPDATE public."), `${name} wrapper updates its source row`);
+    assert.equal((wrapper.match(marker) ?? []).length, 1, `${name} wrapper enables exactly one guarded metadata write`);
+  }
 });
