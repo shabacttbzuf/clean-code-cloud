@@ -414,8 +414,7 @@ function NewPurchaseDialog({
         _idempotency_key: idempotencyKey,
       });
       if (isMissingRpc(error)) {
-        // Compatibility for databases awaiting the additive idempotency migration.
-        ({ error } = await supabase.rpc("create_purchase_with_items", purchaseArgs));
+        throw new Error("يتطلب تسجيل فاتورة الشراء الآمن تطبيق تحديث قاعدة البيانات لمنع تكرار الفواتير. لم يتم تسجيل أي شراء؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
       }
       if (error) throw error;
       clearIdempotencyKey(idempotencyScope, idempotencyKey);
