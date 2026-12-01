@@ -162,7 +162,9 @@
 
 148. `supabase/migrations/20261201060000_pos_purchase_idempotency.sql`
 
-\n\n150. `supabase/migrations/20261201080000_preserve_rejected_payroll_history.sql`\n\n**الإجمالي: 150 ترحيلاً.**
+149. `supabase/migrations/20261201080000_preserve_rejected_payroll_history.sql`
+
+**الإجمالي: 149 ترحيلاً.**
 
 ملاحظة مصالحة: ترحيل تحسين سياسات notification_reads طُبق مرة واحدة على الإنتاج بالإصدار `20261130194848`.
 ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق مرة واحدة على الإنتاج بالإصدار `20261130203911`.
