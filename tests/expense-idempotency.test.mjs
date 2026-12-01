@@ -29,4 +29,6 @@ test("expense retries are serialized and mismatched payload reuse is rejected", 
   assert.match(migration, /expenses_tenant_user_idempotency_key_uidx/);
   assert.match(migration, /pg_advisory_xact_lock/);
   assert.match(migration, /idempotency_hash IS DISTINCT FROM v_request_hash/);
+  assert.match(migration, /INSERT INTO private\\.idempotency_write_contexts/);
+  assert.doesNotMatch(migration, /set_config\\(\x27app\\.idempotency_write/);
 });
