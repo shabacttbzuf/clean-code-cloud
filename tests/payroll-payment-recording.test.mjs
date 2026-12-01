@@ -27,6 +27,7 @@ test("payroll UI requires a cash session or a non-cash payment reference", () =>
 test("payroll disbursement is atomic, branch-bound and included in cash close", () => {
   assert.match(migration, /SELECT \* INTO v_run[\s\S]*FOR UPDATE/);
   assert.match(migration, /private\.can_access_payroll_run_record/);
+  assert.match(migration, /public\.has_permission\(auth\.uid\(\), NEW\.tenant_id, 'payroll\.approve'\)/);
   assert.match(migration, /cash_session_id = _cash_session_id/);
   assert.match(migration, /FROM public\.payroll_runs pr[\s\S]*pr\.payment_method = 'cash'/);
   assert.match(migration, /Paid payroll history is immutable/);
