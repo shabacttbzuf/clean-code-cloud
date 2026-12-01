@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(33);
+SELECT plan(34);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sales' AND column_name='idempotency_key' AND data_type='uuid'), 'sales stores a UUID idempotency key');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sales' AND column_name='idempotency_hash' AND data_type='text'), 'sales stores a request fingerprint');
@@ -45,5 +45,6 @@ SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_purchase_with_i
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_sales_idempotency_insert' AND NOT tgisinternal), 'sales insert cannot supply a forged idempotency key');
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_purchases_idempotency_insert' AND NOT tgisinternal), 'purchase insert cannot supply a forged idempotency key');
 
+SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)'::regprocedure), '%set_config(''app.idempotency_write'', ''true'', true)%', 'promotion wrapper marks its one-time idempotency metadata write');
 SELECT * FROM finish();
 ROLLBACK;
