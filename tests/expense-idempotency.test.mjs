@@ -22,6 +22,7 @@ test("expense wrapper enforces user, permission, tenant, company/branch and cate
   assert.match(migration, /expenses\.manage/);
   assert.match(migration, /private\.can_access_branch/);
   assert.match(migration, /private\.can_access_creator_company/);
+  assert.match(migration, /private\.can_manage_expenses/);
   assert.match(migration, /expense_categories ec/);
 });
 
