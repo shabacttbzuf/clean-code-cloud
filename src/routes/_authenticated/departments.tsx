@@ -20,7 +20,7 @@ import { toast } from "sonner";
 export const Route = createFileRoute("/_authenticated/departments")({ component: DepartmentsPage });
 
 function DepartmentsPage() {
-  const { tenantId, loading, isSuperOwner, hasPermission } = useActiveTenant();
+  const { tenantId, loading, isSuperOwner, hasPermission, membership } = useActiveTenant();
   const qc = useQueryClient();
   const upsertFn = useServerFn(upsertDepartment);
   const delFn = useServerFn(deleteDepartment);
@@ -48,7 +48,11 @@ function DepartmentsPage() {
 
   const branchesQ = useQuery({
     queryKey: ["branches", tenantId],
-    queryFn: async () => (await supabase.from("branches").select("id, name").eq("tenant_id", tenantId!)).data ?? [],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("branches").select("id, name, company_id").eq("tenant_id", tenantId!);
+      if (error) throw error;
+      return data ?? [];
+    },
     enabled: !!tenantId && canAccess,
   });
 
@@ -67,7 +71,12 @@ function DepartmentsPage() {
       setOpen(false);
       setEditing(null);
     },
-    onError: (e: Error) => toast.error(e.message),
+    onError: (e: Error) => {
+      const message = /row-level security|42501/i.test(e.message)
+        ? "تعذر حفظ القسم ضمن النطاق المحدد. اختر شركة أو فرعاً تابعاً لحسابك."
+        : e.message;
+      toast.error(message);
+    },
   });
 
   const del = useMutation({
@@ -101,7 +110,9 @@ function DepartmentsPage() {
         action={canCreate && (
           <Button
             onClick={() => {
-              setEditing({});
+              const assignedBranch = branchesQ.data?.find((branch) => branch.id === membership?.branch_id);
+              const companyId = membership?.company_id ?? assignedBranch?.company_id ?? companiesQ.data?.[0]?.id ?? null;
+              setEditing({ company_id: companyId, branch_id: membership?.branch_id ?? null });
               setOpen(true);
             }}
           >
@@ -146,7 +157,11 @@ function DepartmentsPage() {
                 <Label>الفرع</Label>
                 <Select
                   value={editing.branch_id ?? "__none__"}
-                  onValueChange={(v) => setEditing({ ...editing, branch_id: v === "__none__" ? null : v })}
+                  onValueChange={(v) => {
+                    const branchId = v === "__none__" ? null : v;
+                    const branch = branchesQ.data?.find((item) => item.id === branchId);
+                    setEditing({ ...editing, branch_id: branchId, company_id: branch?.company_id ?? editing.company_id ?? null });
+                  }}
                 >
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -161,7 +176,15 @@ function DepartmentsPage() {
                 <Label>الشركة</Label>
                 <Select
                   value={editing.company_id ?? "__none__"}
-                  onValueChange={(v) => setEditing({ ...editing, company_id: v === "__none__" ? null : v })}
+                  onValueChange={(v) => {
+                    const companyId = v === "__none__" ? null : v;
+                    const selectedBranch = branchesQ.data?.find((item) => item.id === editing.branch_id);
+                    setEditing({
+                      ...editing,
+                      company_id: companyId,
+                      branch_id: selectedBranch && selectedBranch.company_id !== companyId ? null : editing.branch_id,
+                    });
+                  }}
                 >
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -182,15 +205,19 @@ function DepartmentsPage() {
             <Button variant="ghost" onClick={() => setOpen(false)}>إلغاء</Button>
             <Button
               disabled={save.isPending}
-              onClick={() =>
+              onClick={() => {
+                if (!editing?.branch_id && !editing?.company_id) {
+                  toast.error("اختر الشركة أو الفرع قبل حفظ القسم.");
+                  return;
+                }
                 save.mutate({
                   id: editing?.id,
                   name: editing?.name,
                   branch_id: editing?.branch_id || null,
                   company_id: editing?.company_id || null,
                   description: editing?.description || null,
-                })
-              }
+                });
+              }}
             >
               {save.isPending && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
               حفظ
