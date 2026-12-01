@@ -22244,6 +22244,30 @@ BEGIN
     RAISE EXCEPTION 'Supplier payment branch does not belong to this tenant'
       USING ERRCODE = '23503';
   END IF;
+  v_request_hash := private.supplier_payment_request_hash(
+    _tenant_id, _branch_id, _supplier_id, v_actor_id, _amount,
+    _payment_method, _cash_session_id, _reference, _notes
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':supplier-payment:' || v_actor_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT p.* INTO v_payment
+  FROM public.supplier_payments p
+  WHERE p.tenant_id = _tenant_id
+    AND p.created_by = v_actor_id
+    AND p.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_payment.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Supplier payment idempotency key was reused with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_payment;
+  END IF;
+
   SELECT * INTO v_supplier
   FROM public.suppliers s
   WHERE s.id = _supplier_id AND s.tenant_id = _tenant_id
@@ -22270,30 +22294,6 @@ BEGIN
       RAISE EXCEPTION 'Cannot use another cashier session'
         USING ERRCODE = '42501';
     END IF;
-  END IF;
-
-  v_request_hash := private.supplier_payment_request_hash(
-    _tenant_id, _branch_id, _supplier_id, v_actor_id, _amount,
-    _payment_method, _cash_session_id, _reference, _notes
-  );
-
-  PERFORM pg_advisory_xact_lock(hashtextextended(
-    _tenant_id::text || ':supplier-payment:' || v_actor_id::text || ':' || _idempotency_key::text, 0
-  ));
-
-  SELECT p.* INTO v_payment
-  FROM public.supplier_payments p
-  WHERE p.tenant_id = _tenant_id
-    AND p.created_by = v_actor_id
-    AND p.idempotency_key = _idempotency_key
-  FOR UPDATE;
-
-  IF FOUND THEN
-    IF v_payment.idempotency_hash IS DISTINCT FROM v_request_hash THEN
-      RAISE EXCEPTION 'Supplier payment idempotency key was reused with a different request'
-        USING ERRCODE = '22023';
-    END IF;
-    RETURN v_payment;
   END IF;
 
   INSERT INTO public.supplier_payments (
