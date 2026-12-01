@@ -23247,6 +23247,10 @@ BEGIN
       RAISE EXCEPTION 'Payroll payment actor must match the authenticated user'
         USING ERRCODE = '42501';
     END IF;
+    IF NOT public.has_permission(auth.uid(), NEW.tenant_id, 'payroll.approve') THEN
+      RAISE EXCEPTION 'Permission denied: payroll.approve'
+        USING ERRCODE = '42501';
+    END IF;
     IF NEW.paid_at IS NULL OR NEW.payment_method IS NULL THEN
       RAISE EXCEPTION 'Payroll payment timestamp and method are required'
         USING ERRCODE = '22023';
