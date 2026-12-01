@@ -21130,7 +21130,6 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
--- =====================================================================
 
 -- Preserve payroll calculation snapshots when a run is rejected.
 -- Compensation source rows are released for a corrected rerun, but historical
@@ -21218,6 +21217,5 @@ REVOKE ALL ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) FROM au
 GRANT EXECUTE ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) TO service_role;
 
 COMMIT;
-
 
 -- END MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
