@@ -180,7 +180,8 @@ function ProfilePage() {
       }),
     onSuccess: () => {
       toast.success("تم حفظ الملف الشخصي");
-      qc.invalidateQueries({ queryKey: ["my-profile", user?.id] });
+      void qc.invalidateQueries({ queryKey: ["my-profile", user?.id, tenantId] });
+      void qc.invalidateQueries({ queryKey: ["topbar-profile-name", user?.id] });
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل الحفظ"),
   });
