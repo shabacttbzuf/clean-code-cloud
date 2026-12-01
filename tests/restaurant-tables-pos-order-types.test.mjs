@@ -24,7 +24,9 @@ test("POS supports dine-in, takeaway and delivery through the validated server R
   assert.ok(pos.includes("if (isMissingRpc(saleErr)) {"));
   assert.ok(pos.includes("لم يتم إنشاء أي فاتورة؛ حدّث قاعدة البيانات ثم أعد المحاولة"));
   assert.doesNotMatch(pos, /rpc\("create_pos_order"/);
-  assert.match(pos, /orderType !== "takeaway"/);
+  assert.match(pos, /orderType === "dine_in" && \(!selectedTableId/);
+  assert.match(pos, /orderType === "delivery" && \(!deliveryName\.trim\(\)/);
+  assert.match(pos, /Never silently downgrade dine-in or delivery/);
   assert.match(pos, /_order_type: orderType/);
   assert.match(pos, /_table_id:/);
   assert.match(pos, /_delivery_customer_name:/);
