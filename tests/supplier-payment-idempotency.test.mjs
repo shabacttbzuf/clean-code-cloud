@@ -28,4 +28,7 @@ test("supplier payment retries serialize and reject changed payload reuse", () =
   assert.match(migration, /idempotency_hash IS DISTINCT FROM v_request_hash/);
   assert.match(migration, /extensions\.digest/);
   assert.match(migration, /INSERT INTO private\.idempotency_write_contexts/);
+  assert.match(migration, /v_session.status <> 'open'/);
+  assert.match(migration, /v_session.cashier_id <> v_actor_id/);
+  assert.ok(migration.indexOf('RETURN v_payment;') < migration.indexOf("v_session.status <> 'open'"));
 });
