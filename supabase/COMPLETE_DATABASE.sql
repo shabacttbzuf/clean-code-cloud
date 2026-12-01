@@ -20554,6 +20554,7 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201060000_pos_purchase_idempotency.sql
+-- =====================================================================
 
 -- Database-backed idempotency for POS checkout and purchase creation.
 -- The wrapper functions serialize the same key, compare a canonical request
@@ -20717,7 +20718,7 @@ REVOKE ALL ON FUNCTION private.pos_request_hash(uuid,uuid,uuid,uuid,numeric,uuid
 REVOKE ALL ON FUNCTION private.purchase_request_hash(uuid,uuid,uuid,uuid,text,text,jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent(
+CREATE OR REPLACE FUNCTION private.create_pos_order_idempotent(
   _tenant_id uuid,
   _branch_id uuid,
   _cashier_id uuid,
@@ -20816,7 +20817,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent(
+CREATE OR REPLACE FUNCTION private.create_pos_order_with_promotion_idempotent(
   _tenant_id uuid,
   _branch_id uuid,
   _cashier_id uuid,
@@ -20917,7 +20918,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent(
+CREATE OR REPLACE FUNCTION private.create_purchase_with_items_idempotent(
   _tenant_id uuid,
   _branch_id uuid,
   _user_id uuid,
@@ -20934,7 +20935,6 @@ SET search_path = pg_catalog, public, private, auth, pg_temp
 AS $function$
 DECLARE
   v_actor_id uuid := auth.uid();
-  v_actor_company_id uuid;
   v_request_hash text;
   v_purchase public.purchases;
 BEGIN
@@ -20952,29 +20952,9 @@ BEGIN
     RAISE EXCEPTION 'Missing purchase create permission' USING ERRCODE = '42501';
   END IF;
 
-  IF _branch_id IS NOT NULL THEN
-    IF NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id) THEN
-      RAISE EXCEPTION 'Purchase branch is outside the authenticated user scope'
-        USING ERRCODE = '42501';
-    END IF;
-  ELSE
-    SELECT p.company_id INTO v_actor_company_id
-    FROM public.profiles p
-    WHERE p.id = v_actor_id AND p.tenant_id = _tenant_id;
-
-    IF NOT private.is_super_owner(v_actor_id) AND NOT EXISTS (
-      SELECT 1 FROM public.user_roles ur
-      WHERE ur.user_id = v_actor_id
-        AND ur.tenant_id = _tenant_id
-        AND ur.branch_id IS NULL
-        AND (
-          (ur.role = 'owner' AND ur.company_id IS NULL)
-          OR (v_actor_company_id IS NOT NULL AND ur.company_id = v_actor_company_id)
-        )
-    ) THEN
-      RAISE EXCEPTION 'Company-wide purchase is outside the authenticated user scope'
-        USING ERRCODE = '42501';
-    END IF;
+  IF _branch_id IS NULL OR NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id) THEN
+    RAISE EXCEPTION 'Purchase branch is outside the authenticated user scope'
+      USING ERRCODE = '42501';
   END IF;
 
   v_request_hash := private.purchase_request_hash(
@@ -21000,7 +20980,7 @@ BEGIN
     RETURN v_purchase;
   END IF;
 
-  IF _branch_id IS NOT NULL AND NOT EXISTS (
+  IF NOT EXISTS (
     SELECT 1 FROM public.branches b
     WHERE b.id = _branch_id AND b.tenant_id = _tenant_id AND b.is_active = true
   ) THEN
@@ -21029,6 +21009,76 @@ BEGIN
   RETURN v_purchase;
 END;
 $function$;
+
+REVOKE ALL ON FUNCTION private.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION private.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION private.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)
+  TO authenticated;
+
+
+-- Public PostgREST entry points are SECURITY INVOKER only. The actual
+-- privileged work stays in the non-exposed private schema, where each
+-- SECURITY DEFINER function validates auth.uid() and the operation scope.
+CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent(
+  _tenant_id uuid, _branch_id uuid, _cashier_id uuid, _session_id uuid,
+  _discount numeric, _customer_id uuid, _paid_amount numeric,
+  _paid_method public.payment_method, _items jsonb, _order_type text,
+  _table_id uuid, _delivery_customer_name text, _delivery_customer_phone text,
+  _delivery_address text, _delivery_fee numeric, _idempotency_key uuid
+)
+RETURNS public.sales
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_pos_order_idempotent(
+    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16
+  );
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent(
+  _tenant_id uuid, _branch_id uuid, _cashier_id uuid, _session_id uuid,
+  _discount numeric, _customer_id uuid, _paid_amount numeric,
+  _paid_method public.payment_method, _items jsonb, _order_type text,
+  _table_id uuid, _delivery_customer_name text, _delivery_customer_phone text,
+  _delivery_address text, _delivery_fee numeric, _promotion_id uuid,
+  _idempotency_key uuid
+)
+RETURNS public.sales
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_pos_order_with_promotion_idempotent(
+    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17
+  );
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent(
+  _tenant_id uuid, _branch_id uuid, _user_id uuid, _supplier_id uuid,
+  _reference text, _notes text, _items jsonb, _idempotency_key uuid
+)
+RETURNS public.purchases
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_purchase_with_items_idempotent(
+    $1,$2,$3,$4,$5,$6,$7,$8
+  );
+$function$;
+
+
 
 REVOKE ALL ON FUNCTION public.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
   FROM PUBLIC, anon, authenticated, service_role;
