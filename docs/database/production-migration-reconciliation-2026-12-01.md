@@ -58,8 +58,9 @@ These migrations are staged in the current review branches and must be tested in
 6. `20261201070000_allow_tenant_owner_branch_creation.sql` — staged separately in PR #157; fixes the tenant-owner branch creation trigger without weakening RLS.
 7. `20261201080000_preserve_rejected_payroll_history.sql` — retains rejected payroll item snapshots and totals while releasing source adjustments for corrected reruns.
 6. `20261201080000_preserve_rejected_payroll_history.sql` — retains rejected payroll items and totals, backfills bonus/deduction detail snapshots before releasing source adjustments for a corrected rerun.
+7. `20261201090000_idempotent_refunds_and_purchase_returns.sql` — makes refund and supplier-return retries return the original committed record rather than repeat a refund or stock deduction.
 
-The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies thirteen local-only migration names, of which six are pending changes (the payroll rerun migration plus five new stacked migrations) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
+The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies thirteen local-only migration names, of which seven are pending changes (the payroll rerun migration plus six new stacked migrations) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
 
 ## Required deployment sequence
 
