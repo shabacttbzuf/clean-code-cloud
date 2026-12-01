@@ -24,6 +24,45 @@ COMMENT ON COLUMN public.expenses.idempotency_key IS
 COMMENT ON COLUMN public.expenses.idempotency_hash IS
   'Canonical request fingerprint used to validate expense retries.';
 
+CREATE OR REPLACE FUNCTION private.require_expense_idempotency()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM private.idempotency_write_contexts c
+    WHERE c.transaction_id = txid_current()
+      AND c.backend_pid = pg_backend_pid()
+      AND c.actor_id = auth.uid()
+      AND c.table_name = 'public.expenses.insert'
+      AND c.row_id = NEW.id
+  ) THEN
+    RAISE EXCEPTION 'Expenses must be created through the idempotent expense RPC'
+      USING ERRCODE = '42501';
+  END IF;
+  DELETE FROM private.idempotency_write_contexts c
+  WHERE c.transaction_id = txid_current()
+    AND c.backend_pid = pg_backend_pid()
+    AND c.actor_id = auth.uid()
+    AND c.table_name = 'public.expenses.insert'
+    AND c.row_id = NEW.id;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.require_expense_idempotency()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS trg_require_expense_idempotency ON public.expenses;
+CREATE TRIGGER trg_require_expense_idempotency
+  BEFORE INSERT ON public.expenses
+  FOR EACH ROW EXECUTE FUNCTION private.require_expense_idempotency();
+
 CREATE OR REPLACE FUNCTION private.expense_request_hash(
   _tenant_id uuid,
   _branch_id uuid,
@@ -38,7 +77,7 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = pg_catalog
 AS $function$
-  SELECT md5(jsonb_build_object(
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
     'tenant_id', _tenant_id,
     'branch_id', _branch_id,
     'user_id', _user_id,
@@ -46,7 +85,7 @@ AS $function$
     'category_id', _category_id,
     'description', _description,
     'paid_at', _paid_at
-  )::text);
+  )::text, 'UTF8'), 'sha256'), 'hex');
 $function$;
 
 REVOKE ALL ON FUNCTION private.expense_request_hash(uuid,uuid,uuid,numeric,uuid,text,date)
@@ -70,6 +109,7 @@ AS $function$
 DECLARE
   v_actor_id uuid := auth.uid();
   v_request_hash text;
+  v_expense_id uuid := gen_random_uuid();
   v_expense public.expenses;
 BEGIN
   IF v_actor_id IS NULL OR _user_id IS DISTINCT FROM v_actor_id THEN
@@ -139,10 +179,13 @@ BEGIN
     RETURN v_expense;
   END IF;
 
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.expenses.insert', v_expense_id);
+
   INSERT INTO public.expenses (
-    tenant_id, branch_id, user_id, amount, category_id, description, paid_at
+    id, tenant_id, branch_id, user_id, amount, category_id, description, paid_at
   ) VALUES (
-    _tenant_id, _branch_id, _user_id, _amount, _category_id, NULLIF(btrim(_description), ''), _paid_at
+    v_expense_id, _tenant_id, _branch_id, _user_id, _amount, _category_id, NULLIF(btrim(_description), ''), _paid_at
   )
   RETURNING * INTO v_expense;
 
