@@ -15,6 +15,7 @@ SELECT ok(NOT has_function_privilege('anon','public.create_supplier_payment_idem
 
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'supplier payment retries serialize on request key');
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'supplier payment key reuse with different payload is rejected');
+SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure), '%v_supplier.is_active%', 'supplier payment requires an active supplier');
 SELECT ok(
   EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_supplier_payments_idempotency_insert' AND NOT tgisinternal)
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_supplier_payments_idempotency_metadata' AND NOT tgisinternal)
