@@ -646,6 +646,93 @@ export type Database = {
           },
         ]
       }
+      customer_payments: {
+        Row: {
+          amount: number
+          branch_id: string
+          cash_session_id: string | null
+          created_at: string
+          created_by: string
+          customer_id: string
+          id: string
+          idempotency_hash: string
+          idempotency_key: string
+          method: Database["public"]["Enums"]["payment_method"]
+          notes: string | null
+          reference: string | null
+          sale_id: string
+          tenant_id: string
+        }
+        Insert: {
+          amount: number
+          branch_id: string
+          cash_session_id?: string | null
+          created_at?: string
+          created_by?: string
+          customer_id: string
+          id?: string
+          idempotency_hash: string
+          idempotency_key: string
+          method: Database["public"]["Enums"]["payment_method"]
+          notes?: string | null
+          reference?: string | null
+          sale_id: string
+          tenant_id: string
+        }
+        Update: {
+          amount?: number
+          branch_id?: string
+          cash_session_id?: string | null
+          created_at?: string
+          created_by?: string
+          customer_id?: string
+          id?: string
+          idempotency_hash?: string
+          idempotency_key?: string
+          method?: Database["public"]["Enums"]["payment_method"]
+          notes?: string | null
+          reference?: string | null
+          sale_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_payments_branch_tenant_fkey"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "customer_payments_session_scope_fkey"
+            columns: ["cash_session_id", "tenant_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "cash_sessions"
+            referencedColumns: ["id", "tenant_id", "branch_id"]
+          },
+          {
+            foreignKeyName: "customer_payments_customer_tenant_fkey"
+            columns: ["customer_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "customer_payments_sale_customer_fkey"
+            columns: ["sale_id", "customer_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "sales"
+            referencedColumns: ["id", "customer_id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "customer_payments_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       customers: {
         Row: {
           address: string | null
@@ -3213,6 +3300,19 @@ export type Database = {
       get_super_owner_status: { Args: never; Returns: Json }
       get_my_permissions: { Args: { _tenant_id: string }; Returns: string[] }
       is_super_owner: { Args: { _user_id: string }; Returns: boolean }
+      record_customer_payment: {
+        Args: {
+          _amount: number
+          _cash_session_id: string | null
+          _idempotency_key: string
+          _method: Database["public"]["Enums"]["payment_method"]
+          _notes: string | null
+          _reference: string | null
+          _sale_id: string
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["customer_payments"]["Row"]
+      }
       reject_payroll_run: {
         Args: {
           _actor_id: string
