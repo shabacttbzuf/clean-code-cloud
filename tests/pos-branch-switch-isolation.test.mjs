@@ -11,10 +11,10 @@ test("POS validates restored branch against the current user's allowed branch li
 });
 
 test("changing branch preserves the old invoice only as a draft under the old branch key", () => {
-  assert.match(pos, /const previousBranchId = previousBranchIdRef\.current/);
+  assert.match(pos, /const previousContext = previousBranchContextRef\.current/);
   assert.match(pos, /previousDraftKey = `\$\{DRAFTS_KEY\}:\$\{tenantId \?\? "none"\}:\$\{userId \?\? "none"\}:\$\{previousBranchId \?\? "none"\}`/);
   assert.match(pos, /saveDrafts\(\[branchDraft, \.\.\.previousDrafts\]\.slice\(0, 100\), previousDraftKey\)/);
-  assert.match(pos, /if \(previousBranchIdRef\.current !== branchId\) return;/);\n  assert.match(pos, /setCart\(\[\]\)/);
+  assert.match(pos, /previousContext\.tenantId !== tenantId \|\| previousContext\.userId !== userId \|\| previousContext\.branchId !== branchId/);\n  assert.match(pos, /setCart\(\[\]\)/);
   assert.match(pos, /setSelectedCustomerId\("none"\)/);
   assert.match(pos, /setSelectedPromotionId\("")/);
   assert.match(pos, /setSelectedTableId\("none"\)/);
