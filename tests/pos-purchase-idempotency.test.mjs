@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
+const guardMigration = readFileSync(new URL("../supabase/migrations/20261201100000_secure_idempotency_metadata_context.sql", import.meta.url), "utf8");
+const refundsMigration = readFileSync(new URL("../supabase/migrations/20261201090000_idempotent_refunds_and_purchase_returns.sql", import.meta.url), "utf8");
 const migration = readFileSync(
   new URL("../supabase/migrations/20261201060000_pos_purchase_idempotency.sql", import.meta.url),
   "utf8",
@@ -43,21 +45,25 @@ test("database idempotency stores unique keys and rejects mismatched request reu
   assert.match(migration, /trg_guard_purchases_idempotency_metadata/);
   assert.match(migration, /trg_guard_sales_idempotency_insert/);
   assert.match(migration, /trg_guard_purchases_idempotency_insert/);
-  assert.match(migration, /set_config\('app.idempotency_write', 'true', true\)/);
+  assert.match(migration, /idempotency_write_contexts/);
+  assert.match(guardMigration, /private\\.idempotency_write_contexts/);
+  assert.doesNotMatch(guardMigration, /current_setting/);
+  assert.match(refundsMigration, /create_sale_refund_idempotent/);
+  assert.match(refundsMigration, /create_purchase_return_idempotent/);
   assert.match(migration, /private\.create_pos_order_with_promotion/);
   assert.match(migration, /private\.create_purchase_with_items/);
   assert.doesNotMatch(migration, /auth\.role\(\)/);
 });
 
-test("all three idempotency wrappers set the transaction-local metadata guard before updating", () => {
-  const marker = /set_config\('app\.idempotency_write', 'true', true\)/g;
+test("all three idempotency wrappers create a private one-row write capability before updating", () => {
+  const marker = /INSERT INTO private\\.idempotency_write_contexts/g;
   for (const [name, wrapper] of [
     ["standard POS", standardPosWrapper],
     ["promotion POS", promotionPosWrapper],
     ["purchase", purchaseWrapper],
   ]) {
     assert.ok(wrapper.includes("UPDATE public."), `${name} wrapper updates its source row`);
-    assert.equal((wrapper.match(marker) ?? []).length, 1, `${name} wrapper enables exactly one guarded metadata write`);
+    assert.equal((wrapper.match(marker) ?? []).length, 1, `${name} wrapper creates exactly one private write capability`);
   }
 });
 
