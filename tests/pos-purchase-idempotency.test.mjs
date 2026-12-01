@@ -55,3 +55,15 @@ test("all three idempotency wrappers set the transaction-local metadata guard be
     assert.equal((wrapper.match(marker) ?? []).length, 1, `${name} wrapper enables exactly one guarded metadata write`);
   }
 });
+
+test("idempotent retries can return the original record before active-branch creation checks", () => {
+  const posStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent");
+  const promoStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent");
+  const purchaseStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent");
+  const posBody = migration.slice(posStart, promoStart);
+  const promoBody = migration.slice(promoStart, purchaseStart);
+  const purchaseBody = migration.slice(purchaseStart);
+  assert.ok(posBody.indexOf("SELECT s.* INTO v_sale") < posBody.indexOf("b.is_active = true"));
+  assert.ok(promoBody.indexOf("SELECT s.* INTO v_sale") < promoBody.indexOf("b.is_active = true"));
+  assert.ok(purchaseBody.indexOf("SELECT p.* INTO v_purchase") < purchaseBody.indexOf("b.is_active = true"));
+});
