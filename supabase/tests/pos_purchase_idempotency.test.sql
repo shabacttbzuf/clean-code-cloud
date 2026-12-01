@@ -60,13 +60,13 @@ SELECT ok((SELECT prosrc LIKE '%pg_advisory_xact_lock%' FROM pg_proc WHERE oid='
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_sales_idempotency_metadata' AND NOT tgisinternal), 'sales idempotency metadata has an immutability trigger');
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_purchases_idempotency_metadata' AND NOT tgisinternal), 'purchase idempotency metadata has an immutability trigger');
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), true, 'idempotency metadata guard is SECURITY DEFINER');
-SELECT ok((SELECT prosrc LIKE '%current_setting(''app.idempotency_write'', true)%' FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), 'idempotency metadata guard requires the transaction-local write marker');
-SELECT ok((SELECT prosrc LIKE '%set_config(''app.idempotency_write'', ''true'', true)%' FROM pg_proc WHERE oid='private.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)'::regprocedure), 'POS worker marks its one-time idempotency metadata write');
-SELECT ok((SELECT prosrc LIKE '%set_config(''app.idempotency_write'', ''true'', true)%' FROM pg_proc WHERE oid='private.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)'::regprocedure), 'purchase worker marks its one-time idempotency metadata write');
+SELECT ok((SELECT prosrc LIKE '%private.idempotency_write_contexts%' AND prosrc NOT LIKE '%current_setting%' FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), 'idempotency metadata guard requires a private transaction capability, not a client-settable GUC');
+SELECT ok((SELECT prosrc LIKE '%idempotency_write_contexts%' FROM pg_proc WHERE oid='private.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)'::regprocedure), 'POS worker creates a private one-time idempotency write capability');
+SELECT ok((SELECT prosrc LIKE '%idempotency_write_contexts%' FROM pg_proc WHERE oid='private.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)'::regprocedure), 'purchase worker creates a private one-time idempotency write capability');
 
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_sales_idempotency_insert' AND NOT tgisinternal), 'sales insert cannot supply a forged idempotency key');
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_purchases_idempotency_insert' AND NOT tgisinternal), 'purchase insert cannot supply a forged idempotency key');
 
-SELECT ok((SELECT prosrc LIKE '%set_config(''app.idempotency_write'', ''true'', true)%' FROM pg_proc WHERE oid='private.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)'::regprocedure), 'promotion worker marks its one-time idempotency metadata write');
+SELECT ok((SELECT prosrc LIKE '%idempotency_write_contexts%' FROM pg_proc WHERE oid='private.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)'::regprocedure), 'promotion worker creates a private one-time idempotency write capability');
 SELECT * FROM finish();
 ROLLBACK;
