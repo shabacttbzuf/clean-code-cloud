@@ -273,7 +273,10 @@ function POSWorkspace() {
   const [reviewOpen, setReviewOpen] = useState(restoredWorkspace.reviewOpen ?? false);
   const [reviewMethod, setReviewMethod] = useState<PaymentUI>(restoredWorkspace.reviewMethod ?? "cash");
   const printWindowRef = useRef<Window | null>(null);
+  const previousBranchIdRef = useRef(branchId);
   useEffect(() => {
+    // Do not persist the old branch's cart under the new branch during the switch render.
+    if (previousBranchIdRef.current !== branchId) return;
     savePOSWorkspaceSnapshot(workspaceStorageKey, {
       branchId, search, catFilter, cart, discount, selectedPromotionId, selectedCustomerId,
       orderType, selectedTableId, deliveryName, deliveryPhone, deliveryAddress,
@@ -335,7 +338,6 @@ function POSWorkspace() {
     if (branchId !== fallbackBranchId) setBranchId(fallbackBranchId);
   }, [branches.isSuccess, branches.data, membership?.branch_id, branchId]);
 
-  const previousBranchIdRef = useRef(branchId);
   useEffect(() => {
     const previousBranchId = previousBranchIdRef.current;
     if (previousBranchId === branchId) return;
