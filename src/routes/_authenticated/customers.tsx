@@ -17,6 +17,7 @@ import { safeHttpUrlSchema } from "@/lib/safe-url";
 import { PageHeader } from "@/components/page-header";
 import { ImageUploader } from "@/components/image-uploader";
 import { formatMoney } from "@/lib/format";
+import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotency.mjs";
 
 export const Route = createFileRoute("/_authenticated/customers")({
   component: CustomersPage,
@@ -223,7 +224,6 @@ function CustomerAccount({ customer, tenantId }: { customer: Customer; tenantId:
   const [method, setMethod] = useState<"cash" | "card" | "transfer">("cash");
   const [reference, setReference] = useState("");
   const [cashSessionId, setCashSessionId] = useState("");
-  const [paymentKey, setPaymentKey] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   useEffect(() => {
     const dirty = amount.trim() !== "" || method !== "cash" || !!reference.trim() || !!cashSessionId;
@@ -280,17 +280,27 @@ function CustomerAccount({ customer, tenantId }: { customer: Customer; tenantId:
     if (!selectedSale || !Number.isFinite(Number(amount)) || Number(amount) <= 0) { toast.error("أدخل مبلغاً صحيحاً"); return; }
     if (method === "cash" && !cashSessionId) { toast.error("اختر وردية نقدية مفتوحة"); return; }
     setPending(true);
-    const requestKey = paymentKey ?? crypto.randomUUID();
-    setPaymentKey(requestKey);
+    if (!tenantId || !userId) { toast.error("المؤسسة أو المستخدم غير محدد."); setPending(false); return; }
+    const paymentArgs = {
+      _tenant_id: tenantId,
+      _sale_id: saleId,
+      _amount: Number(amount),
+      _method: method,
+      _cash_session_id: method === "cash" ? cashSessionId : null,
+      _reference: reference || null,
+      _notes: null,
+    };
+    const idempotencyScope = `customer-payment:${tenantId}:${userId}:${saleId}`;
+    const requestKey = getOrCreateIdempotencyKey(idempotencyScope, paymentArgs);
     try {
-      const { error } = await (supabase.rpc as any)("record_customer_payment", {
-        _tenant_id: tenantId, _sale_id: saleId, _amount: Number(amount), _method: method,
-        _cash_session_id: method === "cash" ? cashSessionId : null,
-        _reference: reference || null, _notes: null, _idempotency_key: requestKey,
+      const { error } = await supabase.rpc("record_customer_payment", {
+        ...paymentArgs,
+        _idempotency_key: requestKey,
       });
       if (error) throw error;
+      clearIdempotencyKey(idempotencyScope, requestKey);
       toast.success("تم تسجيل التحصيل");
-      setAmount(""); setReference(""); setPaymentKey(null);
+      setAmount(""); setReference("");
       await Promise.all([invoices.refetch(), payments.refetch(), invoiceHistory.refetch(), accountSummary.refetch()]);
     } catch (error) { toast.error(error instanceof Error ? error.message : "تعذر تسجيل التحصيل"); }
     finally { setPending(false); }
