@@ -21,10 +21,31 @@ const viewports = [
     });
     const page = await context.newPage();
     const pageErrors = [];
+    const consoleErrors = [];
+    const failedRequests = [];
     page.on("pageerror", (error) => pageErrors.push(error.message));
+    page.on("console", (message) => {
+      if (message.type() === "error") consoleErrors.push(message.text());
+    });
+    page.on("requestfailed", (request) => {
+      failedRequests.push({ url: request.url(), error: request.failure()?.errorText });
+    });
 
-    await page.goto("http://127.0.0.1:4173/auth", { waitUntil: "domcontentloaded" });
-    await page.locator("#l-email").waitFor({ state: "visible", timeout: 30_000 });
+    const response = await page.goto("http://127.0.0.1:4173/auth", { waitUntil: "domcontentloaded" });
+    try {
+      await page.locator("#l-email").waitFor({ state: "visible", timeout: 30_000 });
+    } catch (error) {
+      throw new Error(JSON.stringify({
+        message: error.message,
+        responseStatus: response?.status(),
+        url: page.url(),
+        title: await page.title(),
+        body: (await page.locator("body").innerText().catch(() => "")).slice(0, 3000),
+        pageErrors,
+        consoleErrors,
+        failedRequests,
+      }, null, 2));
+    }
 
     async function assertNoHorizontalOverflow(label) {
       const metrics = await page.evaluate(() => ({
