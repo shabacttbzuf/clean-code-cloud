@@ -154,7 +154,7 @@
 
 144. `supabase/migrations/20261201020000_allow_payroll_rerun_after_rejection.sql`
 
-145. `supabase/migrations/20261201030000_allow_tenant_owner_branch_creation.sql`
+145. `supabase/migrations/20261201070000_allow_tenant_owner_branch_creation.sql`
 
 **الإجمالي: 145 ترحيلاً.**
 
