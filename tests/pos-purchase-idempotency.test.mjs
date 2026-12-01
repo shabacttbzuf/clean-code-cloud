@@ -9,9 +9,9 @@ const migration = readFileSync(
 const pos = readFileSync(new URL("../src/routes/_authenticated/pos.tsx", import.meta.url), "utf8");
 const purchases = readFileSync(new URL("../src/routes/_authenticated/purchases.tsx", import.meta.url), "utf8");
 
-const standardPosWrapper = migration.split("CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent")[1]?.split("$function$;")[0] ?? "";
-const promotionPosWrapper = migration.split("CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent")[1]?.split("$function$;")[0] ?? "";
-const purchaseWrapper = migration.split("CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent")[1]?.split("$function$;")[0] ?? "";
+const standardPosWrapper = migration.split("CREATE OR REPLACE FUNCTION private.create_pos_order_idempotent")[1]?.split("$function$;")[0] ?? "";
+const promotionPosWrapper = migration.split("CREATE OR REPLACE FUNCTION private.create_pos_order_with_promotion_idempotent")[1]?.split("$function$;")[0] ?? "";
+const purchaseWrapper = migration.split("CREATE OR REPLACE FUNCTION private.create_purchase_with_items_idempotent")[1]?.split("$function$;")[0] ?? "";
 
 test("POS checkout uses stable request keys for standard and promotional sales", () => {
   assert.match(pos, /getOrCreateIdempotencyKey/);
@@ -61,9 +61,9 @@ test("all three idempotency wrappers set the transaction-local metadata guard be
 });
 
 test("idempotent retries return the original record before checking branch activity", () => {
-  const posStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent");
-  const promoStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent");
-  const purchaseStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent");
+  const posStart = migration.indexOf("CREATE OR REPLACE FUNCTION private.create_pos_order_idempotent");
+  const promoStart = migration.indexOf("CREATE OR REPLACE FUNCTION private.create_pos_order_with_promotion_idempotent");
+  const purchaseStart = migration.indexOf("CREATE OR REPLACE FUNCTION private.create_purchase_with_items_idempotent");
   const posBody = migration.slice(posStart, promoStart);
   const promoBody = migration.slice(promoStart, purchaseStart);
   const purchaseBody = migration.slice(purchaseStart);
