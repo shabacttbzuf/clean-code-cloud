@@ -19,14 +19,17 @@ test("POS checkout uses stable request keys for standard and promotional sales",
   assert.match(pos, /create_pos_order_with_promotion_idempotent/);
   assert.match(pos, /_idempotency_key: idempotencyKey/);
   assert.match(pos, /clearIdempotencyKey\(idempotencyScope, idempotencyKey\)/);
-  assert.match(pos, /"create_pos_order"/);
+  assert.match(pos, /if \(isMissingRpc\(saleErr\)\)[\s\S]*throw new Error/);
+  assert.doesNotMatch(pos, /rpc\("create_pos_order"/);
+  assert.doesNotMatch(pos, /rpc\("create_sale_with_customer"/);
 });
 
-test("purchase submission reuses a request key and retains old database compatibility", () => {
+test("purchase submission fails closed until the idempotent database RPC is installed", () => {
   assert.match(purchases, /getOrCreateIdempotencyKey/);
   assert.match(purchases, /create_purchase_with_items_idempotent/);
   assert.match(purchases, /_idempotency_key: idempotencyKey/);
-  assert.match(purchases, /"create_purchase_with_items"/);
+  assert.match(purchases, /if \(isMissingRpc\(error\)\)[\s\S]*throw new Error/);
+  assert.doesNotMatch(purchases, /rpc\("create_purchase_with_items"/);
   assert.match(purchases, /clearIdempotencyKey\(idempotencyScope, idempotencyKey\)/);
 });
 
@@ -39,13 +42,14 @@ test("database idempotency stores unique keys and rejects mismatched request reu
   assert.match(migration, /trg_guard_purchases_idempotency_metadata/);
   assert.match(migration, /trg_guard_sales_idempotency_insert/);
   assert.match(migration, /trg_guard_purchases_idempotency_insert/);
-  assert.match(migration, /set_config\(\x27app.idempotency_write\x27, \x27true\x27, true\)/);
+  assert.match(migration, /set_config\('app.idempotency_write', 'true', true\)/);
   assert.match(migration, /private\.create_pos_order_with_promotion/);
   assert.match(migration, /private\.create_purchase_with_items/);
+  assert.doesNotMatch(migration, /auth\.role\(\)/);
 });
 
 test("all three idempotency wrappers set the transaction-local metadata guard before updating", () => {
-  const marker = /set_config\\('app\\.idempotency_write', 'true', true\\)/g;
+  const marker = /set_config\('app\.idempotency_write', 'true', true\)/g;
   for (const [name, wrapper] of [
     ["standard POS", standardPosWrapper],
     ["promotion POS", promotionPosWrapper],
@@ -56,7 +60,7 @@ test("all three idempotency wrappers set the transaction-local metadata guard be
   }
 });
 
-test("idempotent retries can return the original record before active-branch creation checks", () => {
+test("idempotent retries return the original record before checking branch activity", () => {
   const posStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent");
   const promoStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent");
   const purchaseStart = migration.indexOf("CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent");
