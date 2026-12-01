@@ -8,20 +8,20 @@ SELECT ok(to_regprocedure('private.expense_request_hash(uuid,uuid,uuid,numeric,u
 SELECT ok(to_regprocedure('public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)') IS NOT NULL, 'idempotent expense creation RPC exists');
 
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), true, 'expense wrapper is SECURITY DEFINER');
-SELECT like((SELECT proconfig::text FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%search_path=pg_catalog, public, private, auth, pg_temp%', 'expense wrapper pins its search_path');
+SELECT alike((SELECT proconfig::text FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%search_path=pg_catalog, public, private, auth, pg_temp%', 'expense wrapper pins its search_path');
 
 SELECT ok(has_function_privilege('authenticated','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)','EXECUTE'), 'authenticated users can execute expense wrapper');
 SELECT ok(NOT has_function_privilege('anon','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)','EXECUTE'), 'anon cannot execute expense wrapper');
 
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'expense retries serialize on the request key');
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'expense retries reject key reuse with a different payload');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'expense retries serialize on the request key');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'expense retries reject key reuse with a different payload');
 SELECT ok(
   EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_expenses_idempotency_insert' AND NOT tgisinternal)
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_expenses_idempotency_metadata' AND NOT tgisinternal),
   'expense idempotency metadata cannot be forged or changed directly'
 );
 
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%INSERT INTO private.idempotency_write_contexts%', 'expense wrapper registers a one-time private metadata write capability');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%INSERT INTO private.idempotency_write_contexts%', 'expense wrapper registers a one-time private metadata write capability');
 
 SELECT * FROM finish();
 ROLLBACK;
