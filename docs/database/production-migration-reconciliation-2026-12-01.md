@@ -94,5 +94,6 @@ The following checks were run against the live project using read-only aggregate
 - Sales refunds: one refund with one line; no refunded line exceeds the original sold quantity; refund header and line totals match exactly (0.01 total).
 - Purchases: four purchases; all purchase headers match the sum of their item lines (7,704.00 total). There are currently no purchase-return rows, so production data does not yet provide a live purchase-return example to reconcile.
 - Referential checks: zero orphaned inventory rows and zero orphaned inventory-transaction product/branch references.
+- Payroll: three runs (two approved, one paid) and eleven payroll items; one bonus and one deduction remain linked to the paid run. The new immutability migration adds guards only and does not rewrite these existing payroll rows.
 
 These results establish that the current stored inventory balances and existing sample financial records reconcile at the time of the check. They do **not** prove that the latest idempotent RPCs are available in production or that end-to-end workflows are live: the runtime compatibility gate above still applies until the pending migration chain is staged and rolled out safely.
