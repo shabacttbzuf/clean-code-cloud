@@ -22351,6 +22351,7 @@ AS $function$
                   AND tenant_owner.tenant_id = _tenant_id
                   AND tenant_owner.role = 'owner'
                   AND tenant_owner.company_id IS NULL
+                  AND tenant_owner.branch_id IS NULL
               )
               OR EXISTS (
                 SELECT 1
