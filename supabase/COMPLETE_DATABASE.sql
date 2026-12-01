@@ -21754,7 +21754,7 @@ COMMIT;
 -- END MIGRATION: 20261201100000_idempotent_expense_creation.sql
 
 
--- SOURCE MIGRATION: 20261201100000_secure_idempotency_metadata_context.sql
+-- SOURCE MIGRATION: 20261201110000_secure_idempotency_metadata_context.sql
 -- =====================================================================
 
 -- A client can set arbitrary custom GUCs; never use a GUC as an authorization capability.
@@ -21818,7 +21818,7 @@ REVOKE ALL ON FUNCTION private.guard_idempotency_metadata_update() FROM PUBLIC, 
 COMMIT;
 
 
--- END MIGRATION: 20261201100000_secure_idempotency_metadata_context.sql
+-- END MIGRATION: 20261201110000_secure_idempotency_metadata_context.sql
 
 
 
