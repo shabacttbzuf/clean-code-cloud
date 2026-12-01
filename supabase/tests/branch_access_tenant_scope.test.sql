@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(8);
+SELECT plan(13);
 
 INSERT INTO auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -10,7 +10,9 @@ INSERT INTO auth.users (
   ('00000000-0000-0000-0000-000000000402','authenticated','authenticated','branch-scope-company-manager-one@example.invalid','',now(),'{}','{}',now(),now()),
   ('00000000-0000-0000-0000-000000000403','authenticated','authenticated','branch-scope-company-manager-two@example.invalid','',now(),'{}','{}',now(),now()),
   ('00000000-0000-0000-0000-000000000404','authenticated','authenticated','branch-scope-tenant-two-owner@example.invalid','',now(),'{}','{}',now(),now()),
-  ('00000000-0000-0000-0000-000000000405','authenticated','authenticated','branch-scope-super-owner@example.invalid','',now(),'{}','{}',now(),now());
+  ('00000000-0000-0000-0000-000000000405','authenticated','authenticated','branch-scope-super-owner@example.invalid','',now(),'{}','{}',now(),now()),
+  ('00000000-0000-0000-0000-000000000406','authenticated','authenticated','branch-scope-branch-owner@example.invalid','',now(),'{}','{}',now(),now()),
+  ('00000000-0000-0000-0000-000000000407','authenticated','authenticated','branch-scope-branch-manager@example.invalid','',now(),'{}','{}',now(),now());
 
 INSERT INTO public.super_owners(user_id) VALUES ('00000000-0000-0000-0000-000000000405');
 
@@ -30,6 +32,10 @@ UPDATE public.profiles SET tenant_id='00000000-0000-0000-0000-000000000412', com
 WHERE id='00000000-0000-0000-0000-000000000403';
 UPDATE public.profiles SET tenant_id='00000000-0000-0000-0000-000000000412', company_id=NULL, branch_id=NULL
 WHERE id='00000000-0000-0000-0000-000000000404';
+UPDATE public.profiles SET tenant_id='00000000-0000-0000-0000-000000000411', company_id=NULL, branch_id='00000000-0000-0000-0000-000000000431'
+WHERE id='00000000-0000-0000-0000-000000000406';
+UPDATE public.profiles SET tenant_id='00000000-0000-0000-0000-000000000411', company_id='00000000-0000-0000-0000-000000000421', branch_id='00000000-0000-0000-0000-000000000431'
+WHERE id='00000000-0000-0000-0000-000000000407';
 
 INSERT INTO public.user_roles(user_id, tenant_id, role, company_id, branch_id) VALUES
   ('00000000-0000-0000-0000-000000000401','00000000-0000-0000-0000-000000000411','owner',NULL,NULL),
@@ -40,6 +46,12 @@ INSERT INTO public.user_roles(user_id, tenant_id, role, company_id, branch_id) V
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000402',true);
 INSERT INTO public.branches(id,tenant_id,company_id,name)
 VALUES ('00000000-0000-0000-0000-000000000431','00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000421','Branch in tenant one');
+
+INSERT INTO public.user_roles(user_id, tenant_id, role, company_id, branch_id) VALUES
+  ('00000000-0000-0000-0000-000000000406','00000000-0000-0000-0000-000000000411','owner',NULL,'00000000-0000-0000-0000-000000000431'),
+  ('00000000-0000-0000-0000-000000000407','00000000-0000-0000-0000-000000000411','manager','00000000-0000-0000-0000-000000000421','00000000-0000-0000-0000-000000000431');
+INSERT INTO public.branches(id,tenant_id,company_id,name)
+VALUES ('00000000-0000-0000-0000-000000000433','00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000421','Second branch in tenant one');
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000403',true);
 INSERT INTO public.branches(id,tenant_id,company_id,name)
@@ -58,6 +70,16 @@ SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-00000000
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000405',true);
 SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000431'), true, 'Super Owner can access a real branch in the requested tenant');
 SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000432'), false, 'Super Owner cannot pair a branch id with the wrong tenant id');
+
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000406',true);
+SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000431'), true, 'branch-scoped owner can access their assigned branch');
+SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000433'), false, 'branch-scoped owner cannot access another branch in the same tenant');
+SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411',NULL), false, 'branch-scoped owner cannot access branchless tenant-wide records');
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000407',true);
+SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000431'), true, 'branch-scoped company manager can access their assigned branch');
+SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000433'), false, 'branch-scoped company manager cannot access sibling branch');
 
 SELECT * FROM finish();
 ROLLBACK;
