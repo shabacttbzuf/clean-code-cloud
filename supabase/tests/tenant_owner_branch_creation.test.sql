@@ -38,8 +38,8 @@ select is(
 );
 
 select lives_ok(
-  $insert into public.branches(id,tenant_id,company_id,name)
-    values ('00000000-0000-0000-0000-000000000333','00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000322','Owner branch in second company')$,
+  $insert$insert into public.branches(id,tenant_id,company_id,name)
+    values ('00000000-0000-0000-0000-000000000333','00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000322','Owner branch in second company')$insert$,
   'Tenant owner can create a branch in another company within the same tenant'
 );
 
