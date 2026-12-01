@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(9);
+SELECT plan(10);
 
 SELECT ok(
   EXISTS (
@@ -60,6 +60,12 @@ SELECT ok(
   (SELECT position('session_user IN (''postgres'', ''supabase_admin'')' in prosrc) > 0
    FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
   'trusted database maintenance and service-role inserts remain supported'
+);
+
+SELECT ok(
+  (SELECT position('auth.jwt()' in prosrc) > 0 AND position('auth.role()' in prosrc) = 0
+   FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
+  'trigger reads the trusted JWT role claim without deprecated auth.role()'
 );
 
 SELECT * FROM finish();
