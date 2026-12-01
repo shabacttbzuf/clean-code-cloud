@@ -22,8 +22,8 @@ SELECT ok(has_function_privilege('authenticated','public.create_purchase_return_
 SELECT ok(NOT has_function_privilege('anon','public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid)','EXECUTE'), 'anon cannot execute refund wrapper');
 SELECT ok(NOT has_function_privilege('anon','public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid)','EXECUTE'), 'anon cannot execute supplier-return wrapper');
 
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'refund retries serialize on the request key');
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'supplier-return retries reject key reuse with different payload');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'refund retries serialize on the request key');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'supplier-return retries reject key reuse with different payload');
 
 SELECT ok(NOT has_table_privilege('authenticated','private.idempotency_write_contexts','INSERT'), 'authenticated cannot forge refund or return idempotency capabilities');
 SELECT ok(NOT has_table_privilege('authenticated','private.idempotency_write_contexts','SELECT'), 'authenticated cannot inspect private idempotency capabilities');
