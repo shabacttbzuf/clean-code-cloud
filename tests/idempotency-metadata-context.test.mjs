@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const guardMigration = read("../supabase/migrations/20261201110000_secure_idempotency_metadata_context.sql");
+const guardMigration = read("../supabase/migrations/20261201060000_pos_purchase_idempotency.sql");
 const wrappers = [
   read("../supabase/migrations/20261201060000_pos_purchase_idempotency.sql"),
   read("../supabase/migrations/20261201090000_idempotent_refunds_and_purchase_returns.sql"),
