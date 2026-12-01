@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Loader2, Printer, Download, ArrowRight, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney, formatDateTime } from "@/lib/format";
+import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotency.mjs";
 import { printInvoiceHTML, downloadInvoicePDF, type InvoiceData } from "@/lib/invoice-pdf";
 
 export const Route = createFileRoute("/_authenticated/sales/$id")({
@@ -145,14 +146,27 @@ function SaleDetailPage() {
         }))
         .filter((item) => item.quantity > 0);
       if (items.length === 0) throw new Error("حدد كمية صنف واحد على الأقل");
-      const { data, error } = await supabase.rpc("create_sale_refund", {
+      if (!userId) throw new Error("تعذر تحديد المستخدم الحالي.");
+      const refundArgs = {
         _tenant_id: tenantId,
         _sale_id: id,
         _reason: refundReason.trim(),
         _refund_method: refundMethod,
         _items: items,
+      };
+      const idempotencyScope = `sale-refund:${tenantId}:${userId}:${id}`;
+      const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, refundArgs);
+      const { data, error } = await supabase.rpc("create_sale_refund_idempotent", {
+        ...refundArgs,
+        _idempotency_key: idempotencyKey,
       });
-      if (error) throw error;
+      if (error) {
+        if (error.code === "PGRST202") {
+          throw new Error("يتطلب تسجيل المرتجع تحديث قاعدة البيانات لمنع تكرار عمليات الاسترداد. لم يتم تسجيل أي مرتجع؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
+        }
+        throw error;
+      }
+      clearIdempotencyKey(idempotencyScope, idempotencyKey);
       return data;
     },
     onSuccess: () => {

@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { clearIdempotencyKey, getOrCreateIdempotencyKey } from "@/lib/idempotency.mjs";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -693,6 +694,7 @@ function POSWorkspace() {
       if (!Number.isFinite(initialPaid) || initialPaid < 0 || initialPaid > total) {
         throw new Error("مبلغ المدفوع يجب أن يكون بين صفر وإجمالي الفاتورة");
       }
+      // Never silently downgrade dine-in or delivery; preserve the selected order type and reject incomplete data.
       if (orderType === "dine_in" && (!selectedTableId || selectedTableId === "none")) {
         throw new Error("اختر طاولة متاحة للطلب المحلي");
       }
@@ -702,7 +704,11 @@ function POSWorkspace() {
       if (orderType === "delivery" && (!Number.isFinite(Number(deliveryFeeInput)) || Number(deliveryFeeInput) < 0)) {
         throw new Error("أدخل رسوم توصيل صحيحة");
       }
-      let { data: sale, error: saleErr } = await (supabase.rpc as any)("create_pos_order", {
+      const checkoutItems = cart.map((item) => ({
+        product_id: item.product_id,
+        quantity: item.quantity,
+      }));
+      const checkoutArgs = {
         _tenant_id: tenantId,
         _branch_id: branchId,
         _cashier_id: userId,
@@ -711,51 +717,39 @@ function POSWorkspace() {
         _customer_id: selectedCustomerId === "none" ? null : selectedCustomerId,
         _paid_amount: initialPaid,
         _paid_method: dbMethod,
-        _items: cart.map((item) => ({
-          product_id: item.product_id,
-          quantity: item.quantity,
-        })),
+        _items: checkoutItems,
         _order_type: orderType,
         _table_id: orderType === "dine_in" ? selectedTableId : null,
         _delivery_customer_name: orderType === "delivery" ? deliveryName.trim() : null,
         _delivery_customer_phone: orderType === "delivery" ? deliveryPhone.trim() : null,
         _delivery_address: orderType === "delivery" ? deliveryAddress.trim() : null,
         _delivery_fee: deliveryFee,
-        ...(selectedPromotionId ? { _promotion_id: selectedPromotionId } : {}),
-      });
+      };
+      const idempotencyScope = `pos:${tenantId}:${branchId}:${userId}:${openSession.data.id}`;
+      const idempotencyPayload = { ...checkoutArgs, _promotion_id: selectedPromotionId || null };
+      const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, idempotencyPayload);
+      const isMissingRpc = (error: { code?: string; message?: string } | null | undefined) =>
+        Boolean(error && (
+          error.code === "PGRST202" ||
+          /could not find the function|function public\.create_pos_order.*does not exist/i.test(error.message ?? "")
+        ));
 
-      // Keep legacy takeaway checkout operational until the additive database
-      // migration is deployed. Never silently downgrade dine-in or delivery.
-      const missingOrderRpc = saleErr && (
-        saleErr.code === "PGRST202" ||
-        /could not find the function|function public\.create_pos_order.*does not exist/i.test(saleErr.message ?? "")
-      );
-      if (missingOrderRpc) {
-        if (selectedPromotionId) {
-          throw new Error("يتطلب تطبيق العروض الترويجية تحديث قاعدة البيانات أولاً؛ لم يتم إصدار الفاتورة دون التحقق من العرض.");
-        }
-        if (orderType !== "takeaway" || deliveryFee > 0) {
-          throw new Error("يتطلب الطلب المحلي والتوصيل تطبيق تحديث قاعدة البيانات أولاً. يمكنك إكمال الطلب السفري حالياً.");
-        }
-        const legacy = await (supabase.rpc as any)("create_sale_with_customer", {
-          _tenant_id: tenantId,
-          _branch_id: branchId,
-          _cashier_id: userId,
-          _session_id: openSession.data.id,
-          _discount: manualDiscount,
-          _customer_id: selectedCustomerId === "none" ? null : selectedCustomerId,
-          _paid_amount: initialPaid,
-          _paid_method: dbMethod,
-          _items: cart.map((item) => ({
-            product_id: item.product_id,
-            quantity: item.quantity,
-          })),
-        });
-        sale = legacy.data;
-        saleErr = legacy.error;
+      const idempotentRpc = selectedPromotionId
+        ? "create_pos_order_with_promotion_idempotent"
+        : "create_pos_order_idempotent";
+      const idempotentArgs = {
+        ...checkoutArgs,
+        ...(selectedPromotionId ? { _promotion_id: selectedPromotionId } : {}),
+        _idempotency_key: idempotencyKey,
+      };
+      let { data: sale, error: saleErr } = await (supabase.rpc as any)(idempotentRpc, idempotentArgs);
+
+      if (isMissingRpc(saleErr)) {
+        throw new Error("يتطلب إتمام البيع الآمن تطبيق تحديث قاعدة البيانات الخاص بمنع تكرار الفواتير. لم يتم إنشاء أي فاتورة؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
       }
       if (saleErr) throw saleErr;
       if (!sale) throw new Error("لم يتم إنشاء الفاتورة.");
+      clearIdempotencyKey(idempotencyScope, idempotencyKey);
 
       // Read the committed item snapshots for printing. A read failure must
       // not cause a retry of an already-committed sale.

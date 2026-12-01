@@ -462,6 +462,8 @@ export type Database = {
           created_at?: string
           expected_cash?: number | null
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           notes?: string | null
           opened_at?: string
           opening_balance?: number
@@ -637,6 +639,93 @@ export type Database = {
           },
           {
             foreignKeyName: "custom_roles_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      customer_payments: {
+        Row: {
+          amount: number
+          branch_id: string
+          cash_session_id: string | null
+          created_at: string
+          created_by: string
+          customer_id: string
+          id: string
+          idempotency_hash: string
+          idempotency_key: string
+          method: Database["public"]["Enums"]["payment_method"]
+          notes: string | null
+          reference: string | null
+          sale_id: string
+          tenant_id: string
+        }
+        Insert: {
+          amount: number
+          branch_id: string
+          cash_session_id?: string | null
+          created_at?: string
+          created_by?: string
+          customer_id: string
+          id?: string
+          idempotency_hash: string
+          idempotency_key: string
+          method: Database["public"]["Enums"]["payment_method"]
+          notes?: string | null
+          reference?: string | null
+          sale_id: string
+          tenant_id: string
+        }
+        Update: {
+          amount?: number
+          branch_id?: string
+          cash_session_id?: string | null
+          created_at?: string
+          created_by?: string
+          customer_id?: string
+          id?: string
+          idempotency_hash?: string
+          idempotency_key?: string
+          method?: Database["public"]["Enums"]["payment_method"]
+          notes?: string | null
+          reference?: string | null
+          sale_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "customer_payments_branch_tenant_fkey"
+            columns: ["branch_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "customer_payments_session_scope_fkey"
+            columns: ["cash_session_id", "tenant_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "cash_sessions"
+            referencedColumns: ["id", "tenant_id", "branch_id"]
+          },
+          {
+            foreignKeyName: "customer_payments_customer_tenant_fkey"
+            columns: ["customer_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "customer_payments_sale_customer_fkey"
+            columns: ["sale_id", "customer_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "sales"
+            referencedColumns: ["id", "customer_id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "customer_payments_tenant_id_fkey"
             columns: ["tenant_id"]
             isOneToOne: false
             referencedRelation: "tenants"
@@ -1037,6 +1126,8 @@ export type Database = {
           created_at: string
           description: string | null
           id: string
+          idempotency_key: string | null
+          idempotency_hash: string | null
           paid_at: string
           tenant_id: string
           updated_at: string
@@ -1050,6 +1141,8 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           paid_at?: string
           tenant_id: string
           updated_at?: string
@@ -1063,6 +1156,8 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           paid_at?: string
           tenant_id?: string
           updated_at?: string
@@ -1582,10 +1677,12 @@ export type Database = {
           absence_deduction: number | null
           attendance_days: number | null
           base_salary: number
+          bonus_details: Json
           bonuses_total: number
           created_at: string
           daily_rate: number | null
           deductions_total: number
+          deduction_details: Json
           employee_id: string
           gross: number
           holidays_count: number | null
@@ -1608,9 +1705,11 @@ export type Database = {
           attendance_days?: number | null
           base_salary?: number
           bonuses_total?: number
+          bonus_details?: Json
           created_at?: string
           daily_rate?: number | null
           deductions_total?: number
+          deduction_details?: Json
           employee_id: string
           gross?: number
           holidays_count?: number | null
@@ -1633,9 +1732,11 @@ export type Database = {
           attendance_days?: number | null
           base_salary?: number
           bonuses_total?: number
+          bonus_details?: Json
           created_at?: string
           daily_rate?: number | null
           deductions_total?: number
+          deduction_details?: Json
           employee_id?: string
           gross?: number
           holidays_count?: number | null
@@ -2027,6 +2128,8 @@ export type Database = {
           branch_id: string
           created_at: string
           id: string
+          idempotency_key: string | null
+          idempotency_hash: string | null
           processed_by: string
           purchase_id: string
           reason: string
@@ -2037,6 +2140,8 @@ export type Database = {
           branch_id: string
           created_at?: string
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           processed_by: string
           purchase_id: string
           reason: string
@@ -2047,6 +2152,8 @@ export type Database = {
           branch_id?: string
           created_at?: string
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           processed_by?: string
           purchase_id?: string
           reason?: string
@@ -2150,6 +2257,8 @@ export type Database = {
           branch_id: string
           created_at: string
           id: string
+          idempotency_key: string | null
+          idempotency_hash: string | null
           notes: string | null
           received_at: string
           reference: string | null
@@ -2164,6 +2273,8 @@ export type Database = {
           branch_id: string
           created_at?: string
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           notes?: string | null
           received_at?: string
           reference?: string | null
@@ -2176,6 +2287,8 @@ export type Database = {
         }
         Update: {
           branch_id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           created_at?: string
           id?: string
           notes?: string | null
@@ -2338,6 +2451,8 @@ export type Database = {
           created_at: string
           discount: number
           id: string
+          idempotency_key: string | null
+          idempotency_hash: string | null
           processed_by: string
           reason: string
           refund_method: Database["public"]["Enums"]["payment_method"]
@@ -2353,6 +2468,8 @@ export type Database = {
           created_at?: string
           discount?: number
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           processed_by: string
           reason: string
           refund_method: Database["public"]["Enums"]["payment_method"]
@@ -2368,6 +2485,8 @@ export type Database = {
           created_at?: string
           discount?: number
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           processed_by?: string
           reason?: string
           refund_method?: Database["public"]["Enums"]["payment_method"]
@@ -2504,6 +2623,8 @@ export type Database = {
           delivery_fee: number
           id: string
           invoice_no: number
+          idempotency_key: string | null
+          idempotency_hash: string | null
           order_type: string
           table_id: string | null
           notes: string | null
@@ -2528,6 +2649,8 @@ export type Database = {
           delivery_fee?: number
           id?: string
           invoice_no: number
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           order_type?: string
           table_id?: string | null
           notes?: string | null
@@ -2552,6 +2675,8 @@ export type Database = {
           delivery_fee?: number
           id?: string
           invoice_no?: number
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           order_type?: string
           table_id?: string | null
           notes?: string | null
@@ -2662,6 +2787,8 @@ export type Database = {
       supplier_payments: {
         Row: {
           id: string
+          idempotency_key: string | null
+          idempotency_hash: string | null
           tenant_id: string
           branch_id: string
           cash_session_id: string | null
@@ -2676,6 +2803,8 @@ export type Database = {
         }
         Insert: {
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           tenant_id: string
           branch_id: string
           cash_session_id?: string | null
@@ -2690,6 +2819,8 @@ export type Database = {
         }
         Update: {
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           tenant_id?: string
           branch_id?: string
           cash_session_id?: string | null
@@ -2931,6 +3062,71 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      run_monthly_payroll: {
+        Args: {
+          _branch_id: string | null
+          _month: number
+          _tenant_id: string
+          _year: number
+        }
+        Returns: Json
+      }
+      create_pos_order_idempotent: {
+        Args: {
+          _branch_id: string
+          _cashier_id: string
+          _customer_id: string | null
+          _delivery_address: string | null
+          _delivery_customer_name: string | null
+          _delivery_customer_phone: string | null
+          _delivery_fee: number
+          _discount: number
+          _idempotency_key: string
+          _items: Json
+          _order_type: string
+          _paid_amount: number
+          _paid_method: Database["public"]["Enums"]["payment_method"]
+          _session_id: string
+          _table_id: string | null
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["sales"]["Row"]
+      }
+      create_pos_order_with_promotion_idempotent: {
+        Args: {
+          _branch_id: string
+          _cashier_id: string
+          _customer_id: string | null
+          _delivery_address: string | null
+          _delivery_customer_name: string | null
+          _delivery_customer_phone: string | null
+          _delivery_fee: number
+          _discount: number
+          _idempotency_key: string
+          _items: Json
+          _order_type: string
+          _paid_amount: number
+          _paid_method: Database["public"]["Enums"]["payment_method"]
+          _promotion_id: string
+          _session_id: string
+          _table_id: string | null
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["sales"]["Row"]
+      }
+      create_purchase_with_items_idempotent: {
+        Args: {
+          _branch_id: string
+          _idempotency_key: string
+          _items: Json
+          _notes: string | null
+          _reference: string | null
+          _supplier_id: string | null
+          _tenant_id: string
+          _user_id: string
+        }
+        Returns: Database["public"]["Tables"]["purchases"]["Row"]
+      }
       create_purchase_with_items: {
         Args: {
           _branch_id: string
@@ -2996,6 +3192,44 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      create_supplier_payment_idempotent: {
+        Args: {
+          _amount: number
+          _branch_id: string
+          _cash_session_id: string | null
+          _idempotency_key: string
+          _notes: string | null
+          _payment_method: string
+          _reference: string | null
+          _supplier_id: string
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["supplier_payments"]["Row"]
+      }
+      create_expense_idempotent: {
+        Args: {
+          _amount: number
+          _branch_id: string | null
+          _category_id: string | null
+          _description: string | null
+          _idempotency_key: string
+          _paid_at: string
+          _tenant_id: string
+          _user_id: string
+        }
+        Returns: Database["public"]["Tables"]["expenses"]["Row"]
+      }
+      create_sale_refund_idempotent: {
+        Args: {
+          _idempotency_key: string
+          _items: Json
+          _reason: string
+          _refund_method: Database["public"]["Enums"]["payment_method"]
+          _sale_id: string
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["sale_refunds"]["Row"]
+      }
       create_sale_refund: {
         Args: {
           _items: Json
@@ -3019,6 +3253,16 @@ export type Database = {
           tenant_id: string
           total: number
         }
+      }
+      create_purchase_return_idempotent: {
+        Args: {
+          _idempotency_key: string
+          _items: Json
+          _purchase_id: string
+          _reason: string
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["purchase_returns"]["Row"]
       }
       create_purchase_return: {
         Args: {
@@ -3076,6 +3320,19 @@ export type Database = {
       get_super_owner_status: { Args: never; Returns: Json }
       get_my_permissions: { Args: { _tenant_id: string }; Returns: string[] }
       is_super_owner: { Args: { _user_id: string }; Returns: boolean }
+      record_customer_payment: {
+        Args: {
+          _amount: number
+          _cash_session_id: string | null
+          _idempotency_key: string
+          _method: Database["public"]["Enums"]["payment_method"]
+          _notes: string | null
+          _reference: string | null
+          _sale_id: string
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["customer_payments"]["Row"]
+      }
       reject_payroll_run: {
         Args: {
           _actor_id: string

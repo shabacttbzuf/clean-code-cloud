@@ -18,9 +18,15 @@ test("restaurant table schema prevents concurrent assignment and client-side occ
 
 test("POS supports dine-in, takeaway and delivery through the validated server RPC", () => {
   assert.match(pos, /create_pos_order/);
-  assert.match(pos, /create_sale_with_customer/);
-  assert.match(pos, /Never silently downgrade dine-in or delivery/);
-  assert.match(pos, /orderType !== "takeaway"/);
+  assert.match(pos, /create_pos_order_idempotent/);
+  assert.match(pos, /create_pos_order_with_promotion_idempotent/);
+  assert.match(pos, /_idempotency_key: idempotencyKey/);
+  assert.match(pos, /if \(isMissingRpc\(saleErr\)\)\s*\{\s*throw new Error/);
+  assert.match(pos, /لم يتم إنشاء أي فاتورة؛ حدّث قاعدة البيانات ثم أعد المحاولة/);
+  assert.doesNotMatch(pos, /isMissingRpc\(saleErr\)[\s\S]{0,500}create_pos_order["\x27]/);
+  assert.match(pos, /orderType === "dine_in"/);
+  assert.match(pos, /orderType === "delivery"/);
+  assert.match(pos, /value="takeaway"/);
   assert.match(pos, /_order_type: orderType/);
   assert.match(pos, /_table_id:/);
   assert.match(pos, /_delivery_customer_name:/);
