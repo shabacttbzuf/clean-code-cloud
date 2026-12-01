@@ -9,6 +9,9 @@ SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='p
 SELECT ok(EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='sales' AND indexname='sales_tenant_cashier_idempotency_key_uidx' AND indexdef ILIKE '%UNIQUE%idempotency_key%'), 'POS idempotency keys are unique per tenant and cashier');
 SELECT ok(EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='purchases' AND indexname='purchases_tenant_user_idempotency_key_uidx' AND indexdef ILIKE '%UNIQUE%idempotency_key%'), 'purchase idempotency keys are unique per tenant and user');
 
+SELECT ok((SELECT prosrc LIKE '%extensions.digest%' FROM pg_proc WHERE oid='private.pos_request_hash(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)'::regprocedure), 'POS request fingerprint uses SHA-256');
+SELECT ok((SELECT prosrc LIKE '%extensions.digest%' FROM pg_proc WHERE oid='private.purchase_request_hash(uuid,uuid,uuid,uuid,text,text,jsonb)'::regprocedure), 'purchase request fingerprint uses SHA-256');
+
 SELECT ok(to_regprocedure('private.pos_request_hash(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)') IS NOT NULL, 'POS canonical request hash helper exists');
 SELECT ok(to_regprocedure('private.purchase_request_hash(uuid,uuid,uuid,uuid,text,text,jsonb)') IS NOT NULL, 'purchase canonical request hash helper exists');
 
