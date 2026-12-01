@@ -87,9 +87,8 @@ export const markPayrollPaid = createServerFn({ method: "POST" })
   });
 
 /**
- * Reject a payroll run. Detaches its items' bonuses/deductions so they can be
- * re-picked by the next run, deletes items, and sets the run to `rejected`
- * with a stored reason. The month can be re-run afterwards.
+ * Reject a payroll run while retaining its calculated item and total snapshots.
+ * Bonus/deduction details are copied before source rows are released for reruns.
  */
 export const rejectPayroll = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
