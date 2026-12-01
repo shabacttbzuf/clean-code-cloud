@@ -56,8 +56,7 @@ These migrations are staged in the current review branches and must be tested in
 4. `20261201050000_enforce_pos_sale_create_permission.sql` — enforces `pos.create_sale`, authenticated cashier identity, branch membership, and active branch at the sales insert boundary, including SECURITY DEFINER POS checkout RPCs.
 5. `20261201060000_pos_purchase_idempotency.sql` — stores request keys/fingerprints and makes POS/purchase retries return the original committed record instead of duplicating stock and cash movements.
 6. `20261201070000_allow_tenant_owner_branch_creation.sql` — staged separately in PR #157; fixes the tenant-owner branch creation trigger without weakening RLS.
-7. `20261201080000_preserve_rejected_payroll_history.sql` — retains rejected payroll item snapshots and totals while releasing source adjustments for corrected reruns.
-6. `20261201080000_preserve_rejected_payroll_history.sql` — retains rejected payroll items and totals, backfills bonus/deduction detail snapshots before releasing source adjustments for a corrected rerun.
+7. `20261201080000_preserve_rejected_payroll_history.sql` — retains rejected payroll items and totals, backfills bonus/deduction detail snapshots before releasing source adjustments for a corrected rerun.
 7. `20261201090000_idempotent_refunds_and_purchase_returns.sql` — makes refund and supplier-return retries return the original committed record rather than repeat a refund or stock deduction.
 8. `20261201100000_idempotent_expense_creation.sql` — makes expense submissions idempotent while preserving the existing tenant/company/branch permission checks.
 9. `20261201110000_secure_idempotency_metadata_context.sql` — replaces the client-settable custom GUC with a private, transaction-bound, one-time metadata-write capability consumed by the trigger.
