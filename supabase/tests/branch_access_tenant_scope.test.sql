@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(6);
+SELECT plan(8);
 
 INSERT INTO auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -9,7 +9,10 @@ INSERT INTO auth.users (
   ('00000000-0000-0000-0000-000000000401','authenticated','authenticated','branch-scope-tenant-owner@example.invalid','',now(),'{}','{}',now(),now()),
   ('00000000-0000-0000-0000-000000000402','authenticated','authenticated','branch-scope-company-manager-one@example.invalid','',now(),'{}','{}',now(),now()),
   ('00000000-0000-0000-0000-000000000403','authenticated','authenticated','branch-scope-company-manager-two@example.invalid','',now(),'{}','{}',now(),now()),
-  ('00000000-0000-0000-0000-000000000404','authenticated','authenticated','branch-scope-tenant-two-owner@example.invalid','',now(),'{}','{}',now(),now());
+  ('00000000-0000-0000-0000-000000000404','authenticated','authenticated','branch-scope-tenant-two-owner@example.invalid','',now(),'{}','{}',now(),now()),
+  ('00000000-0000-0000-0000-000000000405','authenticated','authenticated','branch-scope-super-owner@example.invalid','',now(),'{}','{}',now(),now());
+
+INSERT INTO public.super_owners(user_id) VALUES ('00000000-0000-0000-0000-000000000405');
 
 INSERT INTO public.tenants(id, name, owner_id) VALUES
   ('00000000-0000-0000-0000-000000000411','Branch scope tenant one','00000000-0000-0000-0000-000000000401'),
@@ -51,6 +54,10 @@ SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-00000000
 SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411',NULL), true, 'tenant owner retains access to branchless tenant-level records');
 SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000499'), false, 'nonexistent branch fails closed');
 SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000412',NULL), false, 'branchless scope remains tenant-bound');
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000405',true);
+SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000431'), true, 'Super Owner can access a real branch in the requested tenant');
+SELECT is(private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000411','00000000-0000-0000-0000-000000000432'), false, 'Super Owner cannot pair a branch id with the wrong tenant id');
 
 SELECT * FROM finish();
 ROLLBACK;
