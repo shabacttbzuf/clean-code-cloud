@@ -694,6 +694,7 @@ function POSWorkspace() {
       if (!Number.isFinite(initialPaid) || initialPaid < 0 || initialPaid > total) {
         throw new Error("مبلغ المدفوع يجب أن يكون بين صفر وإجمالي الفاتورة");
       }
+      // Never silently downgrade dine-in or delivery; preserve the selected order type and reject incomplete data.
       if (orderType === "dine_in" && (!selectedTableId || selectedTableId === "none")) {
         throw new Error("اختر طاولة متاحة للطلب المحلي");
       }
