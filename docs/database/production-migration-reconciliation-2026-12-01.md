@@ -6,8 +6,8 @@
 - Supabase project ref: `elflszuqcznexrepblsz`.
 - The production migration ledger currently returns 141 rows, but only 140 distinct normalized migration names.
 - The remote ledger contains a duplicate normalized name `ads_storage_permission_scope` under versions `20261124230539` and `20261129010125`.
-- The `main` migration manifest contains 144 source migrations; the current PR #158 branch contains 155 after adding eleven migrations for payroll atomicity, financial-history guards, tenant-owner branch creation, POS/purchase/refund/return/customer/supplier payment idempotency, POS authorization, and branch-scope hardening. The tenant-owner branch-creation migration previously staged separately in PR #157 is now included in PR #158.
-- The Supabase project currently exposes no database branches; in particular, `copilot-dev` does not exist.
+- The `main` migration manifest now contains 156 source migrations after PR #161 merged as `082e9a7965c82efa8b5d35bbeb7307c6974f82e4`. This merge added twelve new migration files for atomic payroll, financial-history protection, POS authorization and idempotency, tenant/branch authorization hardening, refunds/returns, expenses, customer/supplier payments, and private SECURITY DEFINER implementations behind public SECURITY INVOKER wrappers. The payroll-rerun migration was already present in main and remains pending for production because it has no matching ledger entry.
+- The Supabase project currently exposes only the default `main` branch in the branch listing; a dedicated `copilot-dev` branch does not exist.
 - No migration was applied to production during this audit. Do not apply the pending migrations to the production branch.
 
 A raw count comparison is not sufficient: several migration versions in the remote ledger use a different timestamp from the local filename, and several remote migration names are represented by later local migrations. Compare normalized migration names and inspect the resulting schema before replaying anything.
@@ -28,7 +28,7 @@ The following existing source files do not have a same-name ledger entry. Their 
 | `private_purchase_rpc_wrappers` | Private purchase creation/return routines and public wrappers are present; current function bodies validate purchase/return permissions, branch scope, supplier activity, and numeric inputs. |
 | `allow_payroll_rerun_after_rejection` | This migration exists on `main` but is not in the production ledger; keep it pending with the atomic payroll change and do not replay it on production before staging.
 
-These are catalog-level observations, not proof that every historical statement is byte-for-byte represented by the current source chain. Keep the original remote ledger entries and do not manufacture replacement timestamps. PR #158 adds eleven further local-only migrations listed below; together with the existing payroll-rerun migration, these are twelve pending changes, not production drift to reconcile by replaying.
+These are catalog-level observations, not proof that every historical statement is byte-for-byte represented by the current source chain. Keep the original remote ledger entries and do not manufacture replacement timestamps. PR #161 added twelve new local-only migrations listed below; together with the existing payroll-rerun migration, these are thirteen pending changes, not production drift to reconcile by replaying.
 
 ## Remote ledger entries with no matching local migration source
 
@@ -62,6 +62,7 @@ These migrations are staged in the current review branches and must be tested in
 10. `20261201110000_customer_payment_idempotency_fingerprint.sql` — backfills SHA-256 fingerprints, serializes same-key customer collections, and rejects reuse of a payment key with a changed amount, method, session, or reference.
 11. `20261201120000_harden_branch_access_tenant_scope.sql` — verifies branch/tenant ownership and prevents branch-scoped owners or managers from inheriting tenant-wide access.
 12. `20261201130000_idempotent_supplier_payments.sql` — prevents duplicate supplier-payment ledger entries after network retries while enforcing `suppliers.manage`, tenant/branch scope, active supplier status, and cash-session ownership.
+13. `20261201140000_private_idempotency_implementations.sql` — keeps exposed idempotency RPCs as SECURITY INVOKER wrappers and moves privileged retry/ledger writes into private SECURITY DEFINER implementations.
 
 The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies twenty local-only migration names, of which thirteen are pending changes (the payroll rerun migration plus twelve new stacked migrations) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
 
