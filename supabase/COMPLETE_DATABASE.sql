@@ -20553,7 +20553,6 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201060000_pos_purchase_idempotency.sql
--- =====================================================================
 
 -- Database-backed idempotency for POS checkout and purchase creation.
 -- The wrapper functions serialize the same key, compare a canonical request
@@ -20594,9 +20593,6 @@ AS $function$
 BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NEW.idempotency_key IS NULL AND NEW.idempotency_hash IS NULL THEN
-      RETURN NEW;
-    END IF;
-    IF auth.role() = 'service_role' OR session_user IN ('postgres', 'supabase_admin') THEN
       RETURN NEW;
     END IF;
     RAISE EXCEPTION 'Authenticated clients cannot set idempotency metadata during insert'
