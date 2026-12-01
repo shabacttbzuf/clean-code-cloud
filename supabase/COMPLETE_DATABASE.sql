@@ -22026,6 +22026,14 @@ COMMIT;
 
 
 -- =====================================================================
+
+
+
+
+
+
+
+-- =====================================================================
 -- SOURCE MIGRATION: 20261201120000_idempotent_supplier_payments.sql
 -- =====================================================================
 
@@ -22308,9 +22316,7 @@ COMMIT;
 -- END MIGRATION: 20261201120000_harden_branch_access_tenant_scope.sql
 
 
-
--- =====================================================================
--- SOURCE MIGRATION: 20261201120000_idempotent_supplier_payments.sql
+-- SOURCE MIGRATION: 20261201130000_idempotent_supplier_payments.sql
 -- =====================================================================
 
 -- Idempotent supplier-payment ledger writes; a retry must not duplicate a
@@ -22499,4 +22505,4 @@ GRANT EXECUTE ON FUNCTION public.create_supplier_payment_idempotent(uuid,uuid,uu
 COMMIT;
 
 
--- END MIGRATION: 20261201120000_idempotent_supplier_payments.sql
+-- END MIGRATION: 20261201130000_idempotent_supplier_payments.sql
