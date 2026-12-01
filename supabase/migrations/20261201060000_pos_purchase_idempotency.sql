@@ -246,8 +246,6 @@ BEGIN
 
   PERFORM set_config('app.idempotency_write', 'true', true);
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
-
   UPDATE public.sales s
   SET idempotency_key = _idempotency_key,
       idempotency_hash = v_request_hash
@@ -346,6 +344,8 @@ BEGIN
     _delivery_customer_name, _delivery_customer_phone, _delivery_address,
     _delivery_fee, _promotion_id
   );
+
+  PERFORM set_config('app.idempotency_write', 'true', true);
 
   UPDATE public.sales s
   SET idempotency_key = _idempotency_key,
