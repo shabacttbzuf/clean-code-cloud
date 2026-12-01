@@ -16,6 +16,7 @@ import { safeHttpUrlSchema } from "@/lib/safe-url";
 import { PageHeader } from "@/components/page-header";
 import { ImageUploader } from "@/components/image-uploader";
 import { formatMoney, formatDateTime } from "@/lib/format";
+import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotency.mjs";
 
 export const Route = createFileRoute("/_authenticated/suppliers")({
   component: SuppliersPage,
@@ -38,7 +39,7 @@ const schema = z.object({
 
 function SuppliersPage() {
   const { tenantId, userId, isSuperOwner, membership, tenant, hasPermission } = useActiveTenant();
-  const canManagePayments = isSuperOwner || hasPermission("purchases.manage");
+  const canManagePayments = isSuperOwner || hasPermission("suppliers.manage");
   const canCreateSupplier = isSuperOwner || hasPermission("suppliers.create") || hasPermission("suppliers.manage");
   const canEditSupplier = isSuperOwner || hasPermission("suppliers.edit") || hasPermission("suppliers.manage");
   const canDeleteSupplier = isSuperOwner || hasPermission("suppliers.delete") || hasPermission("suppliers.manage");
@@ -162,13 +163,29 @@ function SuppliersPage() {
       if (paymentMethod === "cash" && !cashSessionId) {
         throw new Error("اختر وردية نقدية مفتوحة لهذا الفرع قبل تسجيل الدفعة");
       }
-      const { error } = await supabase.from("supplier_payments").insert({
-        tenant_id: tenantId, branch_id: paymentBranchId, supplier_id: paymentSupplier.id,
-        cash_session_id: paymentMethod === "cash" ? cashSessionId : null,
-        amount, payment_method: paymentMethod, reference: paymentReference.trim() || null,
-        notes: paymentNotes.trim() || null, created_by: userId,
+      const paymentArgs = {
+        _tenant_id: tenantId,
+        _branch_id: paymentBranchId,
+        _supplier_id: paymentSupplier.id,
+        _amount: amount,
+        _payment_method: paymentMethod,
+        _cash_session_id: paymentMethod === "cash" ? cashSessionId : null,
+        _reference: paymentReference.trim() || null,
+        _notes: paymentNotes.trim() || null,
+      };
+      const idempotencyScope = `supplier-payment:${tenantId}:${userId}:${paymentBranchId}:${paymentSupplier.id}`;
+      const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, paymentArgs);
+      const { error } = await supabase.rpc("create_supplier_payment_idempotent", {
+        ...paymentArgs,
+        _idempotency_key: idempotencyKey,
       });
-      if (error) throw error;
+      if (error) {
+        if (error.code === "PGRST202") {
+          throw new Error("يتطلب تسجيل دفعة المورد تحديث قاعدة البيانات لمنع تكرار الدفعات. لم تُسجل الدفعة؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
+        }
+        throw error;
+      }
+      clearIdempotencyKey(idempotencyScope, idempotencyKey);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["supplier-ledger", tenantId] });
