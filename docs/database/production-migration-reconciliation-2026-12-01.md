@@ -60,8 +60,9 @@ These migrations are staged in the current review branches and must be tested in
 6. `20261201080000_preserve_rejected_payroll_history.sql` — retains rejected payroll items and totals, backfills bonus/deduction detail snapshots before releasing source adjustments for a corrected rerun.
 7. `20261201090000_idempotent_refunds_and_purchase_returns.sql` — makes refund and supplier-return retries return the original committed record rather than repeat a refund or stock deduction.
 8. `20261201100000_idempotent_expense_creation.sql` — makes expense submissions idempotent while preserving the existing tenant/company/branch permission checks.
+9. `20261201110000_secure_idempotency_metadata_context.sql` — replaces the client-settable custom GUC with a private, transaction-bound, one-time metadata-write capability consumed by the trigger.
 
-The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies thirteen local-only migration names, of which eight are pending changes (the payroll rerun migration plus seven new stacked migrations) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
+The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies thirteen local-only migration names, of which nine are pending changes (the payroll rerun migration plus eight new stacked migrations) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
 
 ## Required deployment sequence
 
