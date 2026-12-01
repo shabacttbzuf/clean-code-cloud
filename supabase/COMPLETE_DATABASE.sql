@@ -19941,11 +19941,28 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201030000_atomic_payroll_generation.sql
--- =====================================================================
 
 -- Generate a payroll run, its items, and bonus/deduction links in one transaction.
 -- The authenticated actor and company/branch scope are revalidated in the database.
 BEGIN;
+
+ALTER TABLE public.payroll_items
+  ADD COLUMN IF NOT EXISTS bonus_details jsonb NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS deduction_details jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+DO $constraints$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_items'::regclass AND conname='payroll_items_bonus_details_array_check') THEN
+    ALTER TABLE public.payroll_items ADD CONSTRAINT payroll_items_bonus_details_array_check CHECK (jsonb_typeof(bonus_details)='array') NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_items'::regclass AND conname='payroll_items_deduction_details_array_check') THEN
+    ALTER TABLE public.payroll_items ADD CONSTRAINT payroll_items_deduction_details_array_check CHECK (jsonb_typeof(deduction_details)='array') NOT VALID;
+  END IF;
+END;
+$constraints$;
+
+ALTER TABLE public.payroll_items VALIDATE CONSTRAINT payroll_items_bonus_details_array_check;
+ALTER TABLE public.payroll_items VALIDATE CONSTRAINT payroll_items_deduction_details_array_check;
 
 CREATE OR REPLACE FUNCTION private.run_monthly_payroll(
   _tenant_id uuid,
@@ -19973,6 +19990,8 @@ DECLARE
   v_attendance record;
   v_existing_created_by uuid;
   v_existing_run_id uuid;
+  v_bonus_details jsonb;
+  v_deduction_details jsonb;
   v_item_id uuid;
   v_bonus_ids uuid[];
   v_deduction_ids uuid[];
@@ -20209,11 +20228,13 @@ BEGIN
 
     v_bonus_ids := ARRAY[]::uuid[];
     v_deduction_ids := ARRAY[]::uuid[];
+    v_bonus_details := '[]'::jsonb;
+    v_deduction_details := '[]'::jsonb;
     v_bonus_total := 0;
     v_manual_deductions := 0;
 
     FOR v_bonus IN
-      SELECT b.id, b.amount
+      SELECT b.id, b.amount, b.reason, b.bonus_type, b.applied_date
       FROM public.bonuses b
       WHERE b.tenant_id = _tenant_id
         AND b.employee_id = v_employee.id
@@ -20226,11 +20247,15 @@ BEGIN
         RAISE EXCEPTION 'Non-finite bonus amount for employee %', v_employee.id USING ERRCODE = '22003';
       END IF;
       v_bonus_ids := array_append(v_bonus_ids, v_bonus.id);
+      v_bonus_details := v_bonus_details || jsonb_build_array(jsonb_build_object(
+        'id', v_bonus.id, 'amount', v_bonus.amount, 'reason', v_bonus.reason,
+        'type', v_bonus.bonus_type, 'applied_date', v_bonus.applied_date
+      ));
       v_bonus_total := v_bonus_total + v_bonus.amount;
     END LOOP;
 
     FOR v_deduction IN
-      SELECT d.id, d.amount
+      SELECT d.id, d.amount, d.reason, d.deduction_type, d.applied_date
       FROM public.deductions d
       WHERE d.tenant_id = _tenant_id
         AND d.employee_id = v_employee.id
@@ -20243,6 +20268,10 @@ BEGIN
         RAISE EXCEPTION 'Non-finite deduction amount for employee %', v_employee.id USING ERRCODE = '22003';
       END IF;
       v_deduction_ids := array_append(v_deduction_ids, v_deduction.id);
+      v_deduction_details := v_deduction_details || jsonb_build_array(jsonb_build_object(
+        'id', v_deduction.id, 'amount', v_deduction.amount, 'reason', v_deduction.reason,
+        'type', v_deduction.deduction_type, 'applied_date', v_deduction.applied_date
+      ));
       v_manual_deductions := v_manual_deductions + v_deduction.amount;
     END LOOP;
 
@@ -20312,12 +20341,12 @@ BEGIN
       tenant_id, payroll_run_id, employee_id, base_salary, daily_rate, hourly_rate,
       working_hours, attendance_days, overtime_hours, overtime_amount,
       absence_deduction, late_deduction, holidays_count, leave_days,
-      bonuses_total, deductions_total, gross, net
+      bonuses_total, deductions_total, bonus_details, deduction_details, gross, net
     ) VALUES (
       _tenant_id, v_run_id, v_employee.id, v_base_monthly, v_daily_rate, v_hourly_rate,
       v_worked_hours, v_present_days, v_overtime_hours, v_overtime_amount,
       v_absence_deduction, v_late_deduction, v_holidays, v_leave_days,
-      v_bonus_total, v_deductions_total, v_gross, v_net
+      v_bonus_total, v_deductions_total, v_bonus_details, v_deduction_details, v_gross, v_net
     )
     RETURNING id INTO v_item_id;
 
@@ -20405,7 +20434,6 @@ GRANT EXECUTE ON FUNCTION public.run_monthly_payroll(uuid, uuid, integer, intege
   TO authenticated;
 
 COMMIT;
-
 
 -- END MIGRATION: 20261201030000_atomic_payroll_generation.sql
 
@@ -21099,3 +21127,97 @@ COMMIT;
 
 
 -- END MIGRATION: 20261201060000_pos_purchase_idempotency.sql
+
+-- =====================================================================
+-- SOURCE MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
+-- =====================================================================
+
+-- Preserve payroll calculation snapshots when a run is rejected.
+-- Compensation source rows are released for a corrected rerun, but historical
+-- payroll_items and the rejected run's totals/details remain immutable evidence.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.reject_payroll_run(
+  _run_id uuid,
+  _tenant_id uuid,
+  _reason text,
+  _actor_id uuid
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $function$
+DECLARE
+  locked_run public.payroll_runs%ROWTYPE;
+BEGIN
+  IF _reason IS NULL OR length(btrim(_reason)) = 0 OR length(_reason) > 500 THEN
+    RAISE EXCEPTION 'A rejection reason between 1 and 500 characters is required'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF _actor_id IS NULL THEN
+    RAISE EXCEPTION 'A rejection actor is required' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT *
+    INTO locked_run
+    FROM public.payroll_runs
+   WHERE id = _run_id
+     AND tenant_id = _tenant_id
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payroll run not found in the requested tenant'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  IF locked_run.status NOT IN ('draft', 'approved') THEN
+    RAISE EXCEPTION 'Only draft or approved payroll runs can be rejected'
+      USING ERRCODE = '55000';
+  END IF;
+
+  -- Release the source adjustments for a corrected run. Their original
+  -- amounts/reasons/types/dates are already snapshotted on the retained item.
+  UPDATE public.bonuses
+     SET payroll_item_id = NULL
+   WHERE tenant_id = _tenant_id
+     AND payroll_item_id IN (
+       SELECT id
+       FROM public.payroll_items
+       WHERE payroll_run_id = _run_id
+         AND tenant_id = _tenant_id
+     );
+
+  UPDATE public.deductions
+     SET payroll_item_id = NULL
+   WHERE tenant_id = _tenant_id
+     AND payroll_item_id IN (
+       SELECT id
+       FROM public.payroll_items
+       WHERE payroll_run_id = _run_id
+         AND tenant_id = _tenant_id
+     );
+
+  -- Intentionally do not delete payroll_items or zero the run totals:
+  -- rejected calculations remain available for audit and reconciliation.
+  UPDATE public.payroll_runs
+     SET status = 'rejected',
+         rejection_reason = _reason,
+         rejected_by = _actor_id,
+         rejected_at = now(),
+         updated_at = now()
+   WHERE id = _run_id
+     AND tenant_id = _tenant_id;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) FROM anon;
+REVOKE ALL ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) FROM authenticated;
+GRANT EXECUTE ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) TO service_role;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
