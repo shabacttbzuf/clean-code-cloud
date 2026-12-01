@@ -2150,6 +2150,10 @@ export type Database = {
           branch_id: string
           created_at: string
           id: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
+          idempotency_key: string | null
+          idempotency_hash: string | null
           notes: string | null
           received_at: string
           reference: string | null
@@ -2504,6 +2508,10 @@ export type Database = {
           delivery_fee: number
           id: string
           invoice_no: number
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
+          idempotency_key: string | null
+          idempotency_hash: string | null
           order_type: string
           table_id: string | null
           notes: string | null
@@ -2939,6 +2947,62 @@ export type Database = {
           _year: number
         }
         Returns: Json
+      }
+      create_pos_order_idempotent: {
+        Args: {
+          _branch_id: string
+          _cashier_id: string
+          _customer_id: string | null
+          _delivery_address: string | null
+          _delivery_customer_name: string | null
+          _delivery_customer_phone: string | null
+          _delivery_fee: number
+          _discount: number
+          _idempotency_key: string
+          _items: Json
+          _order_type: string
+          _paid_amount: number
+          _paid_method: Database["public"]["Enums"]["payment_method"]
+          _session_id: string
+          _table_id: string | null
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["sales"]["Row"]
+      }
+      create_pos_order_with_promotion_idempotent: {
+        Args: {
+          _branch_id: string
+          _cashier_id: string
+          _customer_id: string | null
+          _delivery_address: string | null
+          _delivery_customer_name: string | null
+          _delivery_customer_phone: string | null
+          _delivery_fee: number
+          _discount: number
+          _idempotency_key: string
+          _items: Json
+          _order_type: string
+          _paid_amount: number
+          _paid_method: Database["public"]["Enums"]["payment_method"]
+          _promotion_id: string
+          _session_id: string
+          _table_id: string | null
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["sales"]["Row"]
+      }
+      create_purchase_with_items_idempotent: {
+        Args: {
+          _branch_id: string
+          _idempotency_key: string
+          _items: Json
+          _notes: string | null
+          _reference: string | null
+          _supplier_id: string | null
+          _tenant_id: string
+          _user_id: string
+        }
+        Returns: Database["public"]["Tables"]["purchases"]["Row"]
       }
       create_purchase_with_items: {
         Args: {
