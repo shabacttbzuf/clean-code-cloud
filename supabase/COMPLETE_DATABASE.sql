@@ -20554,7 +20554,6 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201060000_pos_purchase_idempotency.sql
--- =====================================================================
 
 -- Database-backed idempotency for POS checkout and purchase creation.
 -- The wrapper functions serialize the same key, compare a canonical request
@@ -20580,11 +20579,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS purchases_tenant_user_idempotency_key_uidx
 COMMENT ON COLUMN public.sales.idempotency_key IS
   'Client-generated request key used to make POS checkout retries return the original sale.';
 COMMENT ON COLUMN public.sales.idempotency_hash IS
-  'Canonical MD5 request fingerprint used to reject accidental idempotency-key reuse with a different sale payload.';
+  'Canonical SHA-256 request fingerprint used to reject accidental idempotency-key reuse with a different sale payload.';
 COMMENT ON COLUMN public.purchases.idempotency_key IS
   'Client-generated request key used to make purchase creation retries return the original purchase.';
 COMMENT ON COLUMN public.purchases.idempotency_hash IS
-  'Canonical MD5 request fingerprint used to reject accidental idempotency-key reuse with a different purchase payload.';
+  'Canonical SHA-256 request fingerprint used to reject accidental idempotency-key reuse with a different purchase payload.';
 
 CREATE OR REPLACE FUNCTION private.guard_idempotency_metadata_update()
 RETURNS trigger
@@ -20668,7 +20667,7 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = pg_catalog
 AS $function$
-  SELECT md5(jsonb_build_object(
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
     'tenant_id', _tenant_id,
     'branch_id', _branch_id,
     'cashier_id', _cashier_id,
@@ -20685,7 +20684,7 @@ AS $function$
     'delivery_address', _delivery_address,
     'delivery_fee', _delivery_fee,
     'promotion_id', _promotion_id
-  )::text);
+  )::text, 'UTF8'), 'sha256'), 'hex');
 $function$;
 
 CREATE OR REPLACE FUNCTION private.purchase_request_hash(
@@ -20702,7 +20701,7 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = pg_catalog
 AS $function$
-  SELECT md5(jsonb_build_object(
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
     'tenant_id', _tenant_id,
     'branch_id', _branch_id,
     'user_id', _user_id,
@@ -20710,7 +20709,7 @@ AS $function$
     'reference', _reference,
     'notes', _notes,
     'items', _items
-  )::text);
+  )::text, 'UTF8'), 'sha256'), 'hex');
 $function$;
 
 REVOKE ALL ON FUNCTION private.pos_request_hash(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
