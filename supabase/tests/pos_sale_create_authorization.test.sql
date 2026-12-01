@@ -27,27 +27,27 @@ SELECT ok(
   'sale authorization trigger function pins its search_path'
 );
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
-  '%NEW.cashier_id IS DISTINCT FROM v_actor_id%',
+SELECT ok(
+  (SELECT position('NEW.cashier_id IS DISTINCT FROM v_actor_id' in prosrc) > 0
+   FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
   'sale cashier must match the authenticated actor'
 );
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
-  '%public.has_permission(v_actor_id, NEW.tenant_id, ''pos.create_sale'')%',
+SELECT ok(
+  (SELECT position('public.has_permission(v_actor_id, NEW.tenant_id, ''pos.create_sale'')' in prosrc) > 0
+   FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
   'sale insertion requires the POS create permission'
 );
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
-  '%private.can_access_branch(v_actor_id, NEW.tenant_id, NEW.branch_id)%',
+SELECT ok(
+  (SELECT position('private.can_access_branch(v_actor_id, NEW.tenant_id, NEW.branch_id)' in prosrc) > 0
+   FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
   'sale insertion requires branch scope'
 );
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
-  '%b.is_active = true%',
+SELECT ok(
+  (SELECT position('b.is_active = true' in prosrc) > 0
+   FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
   'sale insertion rejects inactive branches'
 );
 
@@ -56,9 +56,9 @@ SELECT ok(
   'anon cannot invoke the trigger function directly'
 );
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
-  '%session_user IN (''postgres'', ''supabase_admin'')%',
+SELECT ok(
+  (SELECT position('session_user IN (''postgres'', ''supabase_admin'')' in prosrc) > 0
+   FROM pg_proc WHERE oid='private.enforce_sale_create_authorization()'::regprocedure),
   'trusted database maintenance and service-role inserts remain supported'
 );
 
