@@ -18,7 +18,7 @@ SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_paymen
 SELECT ok(
   EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_supplier_payments_idempotency_insert' AND NOT tgisinternal)
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_supplier_payments_idempotency_metadata' AND NOT tgisinternal)
-  AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='supplier_payment_cash_session_guard' AND NOT tgisinternal),
+  AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='validate_supplier_payment_cash_session' AND NOT tgisinternal),
   'metadata guards and original cash-session validation trigger remain installed'
 );
 
