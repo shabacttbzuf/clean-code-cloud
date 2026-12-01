@@ -26,8 +26,8 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000301'
 set local role authenticated;
 
 select lives_ok(
-  $$insert into public.branches(id,tenant_id,company_id,name)
-    values ('00000000-0000-0000-0000-000000000331','00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000321','Owner-created branch')$$,
+  'insert into public.branches(id,tenant_id,company_id,name)
+    values (''00000000-0000-0000-0000-000000000331'',''00000000-0000-0000-0000-000000000311'',''00000000-0000-0000-0000-000000000321'',''Owner-created branch'')',
   'Tenant owner can create a branch under a company in their own tenant'
 );
 
@@ -48,8 +48,8 @@ select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000302'
 set local role authenticated;
 
 select throws_ok(
-  $$insert into public.branches(id,tenant_id,company_id,name)
-    values ('00000000-0000-0000-0000-000000000332','00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000322','Out-of-company branch')$$,
+  'insert into public.branches(id,tenant_id,company_id,name)
+    values (''00000000-0000-0000-0000-000000000332'',''00000000-0000-0000-0000-000000000311'',''00000000-0000-0000-0000-000000000322'',''Out-of-company branch'')',
   '42501', null,
   'Company manager cannot create a branch outside their assigned company'
 );
