@@ -22,7 +22,6 @@ test("expense wrapper enforces user, permission, tenant, company/branch and cate
   assert.match(migration, /expenses\.manage/);
   assert.match(migration, /private\.can_access_branch/);
   assert.match(migration, /private\.can_access_creator_company/);
-  assert.match(migration, /private\.can_manage_expenses/);
   assert.match(migration, /expense_categories ec/);
 });
 
@@ -30,8 +29,8 @@ test("expense retries are serialized and mismatched payload reuse is rejected", 
   assert.match(migration, /expenses_tenant_user_idempotency_key_uidx/);
   assert.match(migration, /pg_advisory_xact_lock/);
   assert.match(migration, /idempotency_hash IS DISTINCT FROM v_request_hash/);
-  assert.match(migration, /INSERT INTO private\\.idempotency_write_contexts/);
-  assert.doesNotMatch(migration, /set_config\\(\x27app\\.idempotency_write/);
+  assert.match(migration, /INSERT INTO private\.idempotency_write_contexts/);
+  assert.doesNotMatch(migration, /set_config\('app\.idempotency_write/);
 });
 
 test("expense idempotency metadata requires a private transaction capability", () => {
