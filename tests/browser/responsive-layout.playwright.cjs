@@ -31,9 +31,12 @@ const viewports = [
         viewport: window.innerWidth,
         documentWidth: document.documentElement.scrollWidth,
         bodyWidth: document.body.scrollWidth,
-        email: document.querySelector("#l-email")?.getBoundingClientRect().toJSON(),
-        password: document.querySelector("#l-password")?.getBoundingClientRect().toJSON(),
-        submit: document.querySelector('button[type="submit"]')?.getBoundingClientRect().toJSON(),
+        controls: [...document.querySelectorAll("input, button")]
+          .filter((element) => element.getClientRects().length > 0)
+          .map((element) => ({
+            name: element.getAttribute("aria-label") || element.id || element.textContent?.trim() || element.tagName,
+            rect: element.getBoundingClientRect().toJSON(),
+          })),
       }));
       assert.ok(
         metrics.documentWidth <= metrics.viewport + 1,
@@ -43,8 +46,8 @@ const viewports = [
         metrics.bodyWidth <= metrics.viewport + 1,
         `${label}: body overflows horizontally (${metrics.bodyWidth}px > ${metrics.viewport}px)`,
       );
-      for (const [name, rect] of [["email", metrics.email], ["password", metrics.password], ["submit", metrics.submit]]) {
-        assert.ok(rect, `${label}: ${name} control is missing`);
+      assert.ok(metrics.controls.length >= 3, `${label}: expected visible form controls`);
+      for (const { name, rect } of metrics.controls) {
         assert.ok(rect.left >= -1 && rect.right <= metrics.viewport + 1,
           `${label}: ${name} control is outside the viewport: ${JSON.stringify(rect)}`);
       }
