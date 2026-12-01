@@ -409,7 +409,7 @@ function NewPurchaseDialog({
           /could not find the function|function public\.create_purchase_with_items_idempotent.*does not exist/i.test(error.message ?? "")
         ));
 
-      let { error } = await (supabase.rpc as any)("create_purchase_with_items_idempotent", {
+      let { error } = await supabase.rpc("create_purchase_with_items_idempotent", {
         ...purchaseArgs,
         _idempotency_key: idempotencyKey,
       });
