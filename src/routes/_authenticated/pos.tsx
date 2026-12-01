@@ -273,10 +273,11 @@ function POSWorkspace() {
   const [reviewOpen, setReviewOpen] = useState(restoredWorkspace.reviewOpen ?? false);
   const [reviewMethod, setReviewMethod] = useState<PaymentUI>(restoredWorkspace.reviewMethod ?? "cash");
   const printWindowRef = useRef<Window | null>(null);
-  const previousBranchIdRef = useRef(branchId);
+  const previousBranchContextRef = useRef({ tenantId, userId, branchId });
   useEffect(() => {
-    // Do not persist the old branch's cart under the new branch during the switch render.
-    if (previousBranchIdRef.current !== branchId) return;
+    // Do not persist the old tenant/user/branch cart under the new context during the switch render.
+    const previousContext = previousBranchContextRef.current;
+    if (previousContext.tenantId !== tenantId || previousContext.userId !== userId || previousContext.branchId !== branchId) return;
     savePOSWorkspaceSnapshot(workspaceStorageKey, {
       branchId, search, catFilter, cart, discount, selectedPromotionId, selectedCustomerId,
       orderType, selectedTableId, deliveryName, deliveryPhone, deliveryAddress,
@@ -339,12 +340,12 @@ function POSWorkspace() {
   }, [branches.isSuccess, branches.data, membership?.branch_id, branchId]);
 
   useEffect(() => {
-    const previousBranchId = previousBranchIdRef.current;
-    if (previousBranchId === branchId) return;
-    previousBranchIdRef.current = branchId;
+    const previousContext = previousBranchContextRef.current;
+    if (previousContext.tenantId === tenantId && previousContext.userId === userId && previousContext.branchId === branchId) return;
+    previousBranchContextRef.current = { tenantId, userId, branchId };
 
-    if (cart.length > 0) {
-      const previousDraftKey = `${DRAFTS_KEY}:${tenantId ?? "none"}:${userId ?? "none"}:${previousBranchId ?? "none"}`;
+    if (cart.length > 0 && previousContext.tenantId && previousContext.userId) {
+      const previousDraftKey = `${DRAFTS_KEY}:${previousContext.tenantId}:${previousContext.userId}:${previousContext.branchId ?? "none"}`;
       const previousDrafts = loadDrafts(previousDraftKey);
       const branchDraft: Draft = {
         id: crypto.randomUUID(),
