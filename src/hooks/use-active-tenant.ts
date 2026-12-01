@@ -5,6 +5,16 @@ import { useAuthSession } from "./use-auth-session";
 import { OFFLINE_AUTH_CACHE_MAX_AGE_MS, withOfflineFallback } from "@/lib/offline-reference-cache";
 
 const ACTIVE_TENANT_KEY = "ras-active-tenant";
+const AUTH_QUERY_TIMEOUT_MS = 15_000;
+
+function authQueryTimeoutSignal(): AbortSignal {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(AUTH_QUERY_TIMEOUT_MS);
+  }
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), AUTH_QUERY_TIMEOUT_MS);
+  return controller.signal;
+}
 
 export type Membership = {
   tenant_id: string;
@@ -41,7 +51,8 @@ export function useActiveTenant() {
           const { data, error } = await supabase
             .from("user_roles")
             .select("tenant_id, role, branch_id, company_id, custom_role_id")
-            .eq("user_id", user!.id);
+            .eq("user_id", user!.id)
+            .abortSignal(authQueryTimeoutSignal());
           if (error) throw error;
           return (data ?? []) as Membership[];
         },
@@ -59,7 +70,7 @@ export function useActiveTenant() {
     queryFn: async () => {
       const { data, error } = await supabase.rpc("is_super_owner", {
         _user_id: user!.id,
-      });
+      }).abortSignal(authQueryTimeoutSignal());
       if (error) throw error;
       return data === true;
     },
@@ -92,7 +103,8 @@ export function useActiveTenant() {
       return withOfflineFallback(
         `auth-tenant:v1:${user?.id ?? "unknown"}:${activeId!}`,
         async () => {
-          const { data, error } = await supabase.from("tenants").select("*").eq("id", activeId!).maybeSingle();
+          const { data, error } = await supabase.from("tenants").select("*").eq("id", activeId!)
+            .abortSignal(authQueryTimeoutSignal()).maybeSingle();
           if (error) throw error;
           return data as Tenant | null;
         },
@@ -114,7 +126,7 @@ export function useActiveTenant() {
       let query = supabase.from("companies").select("id,name").eq("tenant_id", activeId).eq("is_active", true).order("name");
       if (!hasTenantWideMembership && companyMembershipIds.length) query = query.in("id", companyMembershipIds);
       else if (!hasTenantWideMembership) return [];
-      const { data, error } = await query;
+      const { data, error } = await query.abortSignal(authQueryTimeoutSignal());
       if (error) throw error;
       return data ?? [];
     },
@@ -145,7 +157,8 @@ export function useActiveTenant() {
     queryKey: ["effective-permissions", user?.id, activeId, membership?.role, membership?.company_id, membership?.branch_id, membership?.custom_role_id],
     // Authorization decisions fail closed; cached offline permissions are not grants.
     queryFn: async (): Promise<string[]> => {
-      const { data, error } = await supabase.rpc("get_my_permissions", { _tenant_id: activeId! });
+      const { data, error } = await supabase.rpc("get_my_permissions", { _tenant_id: activeId! })
+        .abortSignal(authQueryTimeoutSignal());
       if (error) throw error;
       return data ?? [];
     },
@@ -200,7 +213,7 @@ export function useActiveTenant() {
       } else if (activeCompanyId) {
         query = query.eq("company_id", activeCompanyId);
       }
-      const { data, error } = await query.order("name");
+      const { data, error } = await query.order("name").abortSignal(authQueryTimeoutSignal());
       if (error) throw error;
       return data ?? [];
     },
@@ -288,6 +301,15 @@ export function useActiveTenant() {
     hasPermission,
     permissionsLoading: permissionsQuery.isLoading,
     permissionsError: permissionsQuery.error,
+    membershipError: memQuery.error,
+    tenantError: tenantQuery.error,
+    retryAccess: async () => {
+      await Promise.all([
+        memQuery.refetch(),
+        superOwnerQuery.refetch(),
+        ...(activeId ? [tenantQuery.refetch(), permissionsQuery.refetch()] : []),
+      ]);
+    },
     switchTenant,
   };
 }

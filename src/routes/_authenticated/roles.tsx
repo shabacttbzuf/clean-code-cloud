@@ -32,7 +32,7 @@ const BUILTIN_LABELS: Record<string, string> = {
 };
 
 function RolesPage() {
-  const { tenantId, loading, hasPermission } = useActiveTenant();
+  const { tenantId, loading, hasPermission, permissionsError, membershipError, tenantError, retryAccess } = useActiveTenant();
   const { isSuperOwner } = useSuperOwner();
   const qc = useQueryClient();
   const createFn = useServerFn(createCustomRole);
@@ -50,15 +50,21 @@ function RolesPage() {
 
   const customRolesQ = useQuery({
     queryKey: ["custom-roles", tenantId],
-    queryFn: async () =>
-      (await supabase.from("custom_roles").select("*").eq("tenant_id", tenantId!).order("created_at")).data ?? [],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("custom_roles").select("*").eq("tenant_id", tenantId!).order("created_at");
+      if (error) throw error;
+      return data ?? [];
+    },
     enabled: !!tenantId && canAccess,
   });
 
   const permsQ = useQuery({
     queryKey: ["perm-catalog"],
-    queryFn: async () =>
-      (await supabase.from("permissions").select("key, label_ar, category").order("category").order("key")).data ?? [],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("permissions").select("key, label_ar, category").order("category").order("key");
+      if (error) throw error;
+      return data ?? [];
+    },
     enabled: canAccess,
   });
 
@@ -66,11 +72,12 @@ function RolesPage() {
     queryKey: ["role-perms", selected],
     queryFn: async () => {
       if (!selected) return [] as string[];
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from("role_permissions")
         .select("permission_key")
         .eq("custom_role_id", selected)
         .eq("role_kind", "custom");
+      if (error) throw error;
       return (data ?? []).map((r) => r.permission_key);
     },
     enabled: !!selected,
@@ -140,6 +147,17 @@ function RolesPage() {
   });
 
   if (loading) return <Loader2 className="mx-auto my-12 h-6 w-6 animate-spin text-primary" />;
+  if (permissionsError || membershipError || tenantError) {
+    return (
+      <div className="space-y-6">
+        <PageHeader title="إدارة الأدوار" subtitle="تعذر التحقق من صلاحيات وعضوية الحساب." />
+        <Card><CardContent className="flex flex-col items-center gap-3 p-6 text-center">
+          <p role="alert" className="text-sm text-destructive">تعذر تحميل بيانات الوصول. لم نعرض أو نعدّل أي صلاحيات حتى يكتمل التحقق.</p>
+          <Button variant="outline" onClick={() => void retryAccess()}>إعادة المحاولة</Button>
+        </CardContent></Card>
+      </div>
+    );
+  }
   if (!canAccess)
     return (
       <div className="space-y-6">
@@ -232,7 +250,12 @@ function RolesPage() {
                     )}
                   </div>
                 ))}
-                {(customRolesQ.data ?? []).length === 0 && (
+                {customRolesQ.isError ? (
+                  <div role="alert" className="space-y-2 text-xs text-destructive">
+                    تعذر تحميل الأدوار المخصصة.
+                    <Button size="sm" variant="outline" onClick={() => void customRolesQ.refetch()}>إعادة المحاولة</Button>
+                  </div>
+                ) : (customRolesQ.data ?? []).length === 0 && (
                   <div className="text-xs text-muted-foreground">لا توجد أدوار مخصصة بعد.</div>
                 )}
               </div>
@@ -245,6 +268,14 @@ function RolesPage() {
             {!selected ? (
               <div className="grid h-40 place-items-center text-sm text-muted-foreground">
                 {canManage ? "اختر دورًا مخصصًا لتعديل صلاحياته." : "اختر دورًا مخصصًا لمراجعة صلاحياته."}
+              </div>
+            ) : permsQ.isError || rolePermsQ.isError ? (
+              <div role="alert" className="flex flex-col items-center gap-3 p-6 text-center text-sm text-destructive">
+                تعذر تحميل صلاحيات الدور.
+                <Button variant="outline" onClick={() => {
+                  if (permsQ.isError) void permsQ.refetch();
+                  if (rolePermsQ.isError) void rolePermsQ.refetch();
+                }}>إعادة المحاولة</Button>
               </div>
             ) : permsQ.isLoading || rolePermsQ.isLoading ? (
               <Loader2 className="mx-auto my-8 h-5 w-5 animate-spin" />
@@ -326,7 +357,11 @@ function RolesPage() {
             </>}
           </div>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setOpen(false)}>إلغاء</Button>
+            <Button variant="ghost" onClick={() => {
+              setOpen(false);
+              setEditingRole(null);
+              setForm({ name: "", description: "", copy_from_builtin: "", copy_from_custom: "" });
+            }}>إلغاء</Button>
             <Button disabled={!form.name.trim() || create.isPending || update.isPending} onClick={() => editingRole ? update.mutate() : create.mutate()}>
               {(create.isPending || update.isPending) && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
               {editingRole ? "حفظ التعديلات" : "إنشاء"}

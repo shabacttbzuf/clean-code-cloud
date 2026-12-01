@@ -114,7 +114,7 @@ function CategoriesPage() {
               <DialogTrigger asChild>
                 <Button><Plus className="ml-2 h-4 w-4" />قسم جديد</Button>
               </DialogTrigger>
-              <CategoryDialog initial={editing} tenantId={tenantId!} companyId={membership?.company_id ?? null} onSubmit={(v) => upsert.mutate(v)} pending={upsert.isPending} />
+              <CategoryDialog key={editing?.id ?? "new"} initial={editing} tenantId={tenantId!} companyId={membership?.company_id ?? null} onSubmit={(v) => upsert.mutate(v)} pending={upsert.isPending} />
             </Dialog>
           )
         }
