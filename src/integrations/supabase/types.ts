@@ -1039,6 +1039,8 @@ export type Database = {
           created_at: string
           description: string | null
           id: string
+          idempotency_key: string | null
+          idempotency_hash: string | null
           paid_at: string
           tenant_id: string
           updated_at: string
@@ -1052,6 +1054,8 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           paid_at?: string
           tenant_id: string
           updated_at?: string
@@ -1065,6 +1069,8 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           paid_at?: string
           tenant_id?: string
           updated_at?: string
@@ -3092,6 +3098,19 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      create_expense_idempotent: {
+        Args: {
+          _amount: number
+          _branch_id: string | null
+          _category_id: string | null
+          _description: string | null
+          _idempotency_key: string
+          _paid_at: string
+          _tenant_id: string
+          _user_id: string
+        }
+        Returns: Database["public"]["Tables"]["expenses"]["Row"]
       }
       create_sale_refund_idempotent: {
         Args: {
