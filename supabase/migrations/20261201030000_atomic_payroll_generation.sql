@@ -2,6 +2,24 @@
 -- The authenticated actor and company/branch scope are revalidated in the database.
 BEGIN;
 
+ALTER TABLE public.payroll_items
+  ADD COLUMN IF NOT EXISTS bonus_details jsonb NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS deduction_details jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+DO $constraints$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_items'::regclass AND conname='payroll_items_bonus_details_array_check') THEN
+    ALTER TABLE public.payroll_items ADD CONSTRAINT payroll_items_bonus_details_array_check CHECK (jsonb_typeof(bonus_details)='array') NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_items'::regclass AND conname='payroll_items_deduction_details_array_check') THEN
+    ALTER TABLE public.payroll_items ADD CONSTRAINT payroll_items_deduction_details_array_check CHECK (jsonb_typeof(deduction_details)='array') NOT VALID;
+  END IF;
+END;
+$constraints$;
+
+ALTER TABLE public.payroll_items VALIDATE CONSTRAINT payroll_items_bonus_details_array_check;
+ALTER TABLE public.payroll_items VALIDATE CONSTRAINT payroll_items_deduction_details_array_check;
+
 CREATE OR REPLACE FUNCTION private.run_monthly_payroll(
   _tenant_id uuid,
   _branch_id uuid,
@@ -28,6 +46,8 @@ DECLARE
   v_attendance record;
   v_existing_created_by uuid;
   v_existing_run_id uuid;
+  v_bonus_details jsonb;
+  v_deduction_details jsonb;
   v_item_id uuid;
   v_bonus_ids uuid[];
   v_deduction_ids uuid[];
@@ -264,11 +284,13 @@ BEGIN
 
     v_bonus_ids := ARRAY[]::uuid[];
     v_deduction_ids := ARRAY[]::uuid[];
+    v_bonus_details := '[]'::jsonb;
+    v_deduction_details := '[]'::jsonb;
     v_bonus_total := 0;
     v_manual_deductions := 0;
 
     FOR v_bonus IN
-      SELECT b.id, b.amount
+      SELECT b.id, b.amount, b.reason, b.bonus_type, b.applied_date
       FROM public.bonuses b
       WHERE b.tenant_id = _tenant_id
         AND b.employee_id = v_employee.id
@@ -281,11 +303,15 @@ BEGIN
         RAISE EXCEPTION 'Non-finite bonus amount for employee %', v_employee.id USING ERRCODE = '22003';
       END IF;
       v_bonus_ids := array_append(v_bonus_ids, v_bonus.id);
+      v_bonus_details := v_bonus_details || jsonb_build_array(jsonb_build_object(
+        'id', v_bonus.id, 'amount', v_bonus.amount, 'reason', v_bonus.reason,
+        'type', v_bonus.bonus_type, 'applied_date', v_bonus.applied_date
+      ));
       v_bonus_total := v_bonus_total + v_bonus.amount;
     END LOOP;
 
     FOR v_deduction IN
-      SELECT d.id, d.amount
+      SELECT d.id, d.amount, d.reason, d.deduction_type, d.applied_date
       FROM public.deductions d
       WHERE d.tenant_id = _tenant_id
         AND d.employee_id = v_employee.id
@@ -298,6 +324,10 @@ BEGIN
         RAISE EXCEPTION 'Non-finite deduction amount for employee %', v_employee.id USING ERRCODE = '22003';
       END IF;
       v_deduction_ids := array_append(v_deduction_ids, v_deduction.id);
+      v_deduction_details := v_deduction_details || jsonb_build_array(jsonb_build_object(
+        'id', v_deduction.id, 'amount', v_deduction.amount, 'reason', v_deduction.reason,
+        'type', v_deduction.deduction_type, 'applied_date', v_deduction.applied_date
+      ));
       v_manual_deductions := v_manual_deductions + v_deduction.amount;
     END LOOP;
 
@@ -367,12 +397,12 @@ BEGIN
       tenant_id, payroll_run_id, employee_id, base_salary, daily_rate, hourly_rate,
       working_hours, attendance_days, overtime_hours, overtime_amount,
       absence_deduction, late_deduction, holidays_count, leave_days,
-      bonuses_total, deductions_total, gross, net
+      bonuses_total, deductions_total, bonus_details, deduction_details, gross, net
     ) VALUES (
       _tenant_id, v_run_id, v_employee.id, v_base_monthly, v_daily_rate, v_hourly_rate,
       v_worked_hours, v_present_days, v_overtime_hours, v_overtime_amount,
       v_absence_deduction, v_late_deduction, v_holidays, v_leave_days,
-      v_bonus_total, v_deductions_total, v_gross, v_net
+      v_bonus_total, v_deductions_total, v_bonus_details, v_deduction_details, v_gross, v_net
     )
     RETURNING id INTO v_item_id;
 
