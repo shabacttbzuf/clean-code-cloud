@@ -22599,3 +22599,19 @@ COMMIT;
 
 
 -- END MIGRATION: 20261201130000_idempotent_supplier_payments.sql
+
+
+-- SOURCE MIGRATION: 20261201140000_validate_inventory_quantity_nonnegative.sql
+-- =====================================================================
+
+-- Validate the existing non-negative inventory balance invariant against all rows.
+-- Production read-only reconciliation on 2026-12-01 found no negative or non-finite balances.
+BEGIN;
+
+ALTER TABLE public.inventory
+  VALIDATE CONSTRAINT inventory_quantity_nonnegative;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201140000_validate_inventory_quantity_nonnegative.sql
