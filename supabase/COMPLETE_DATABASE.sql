@@ -23068,9 +23068,6 @@ CREATE OR REPLACE FUNCTION public.create_sale_refund_idempotent(
   _idempotency_key uuid
 )
 RETURNS public.sale_refunds
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public, private, auth, pg_temp
 LANGUAGE sql
 SECURITY INVOKER
 SET search_path = pg_catalog, public, private, auth, pg_temp
@@ -23089,9 +23086,6 @@ CREATE OR REPLACE FUNCTION public.create_purchase_return_idempotent(
   _idempotency_key uuid
 )
 RETURNS public.purchase_returns
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public, private, auth, pg_temp
 LANGUAGE sql
 SECURITY INVOKER
 SET search_path = pg_catalog, public, private, auth, pg_temp
@@ -23113,9 +23107,6 @@ CREATE OR REPLACE FUNCTION public.create_expense_idempotent(
   _idempotency_key uuid
 )
 RETURNS public.expenses
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public, private, auth, pg_temp
 LANGUAGE sql
 SECURITY INVOKER
 SET search_path = pg_catalog, public, private, auth, pg_temp
@@ -23138,9 +23129,6 @@ CREATE OR REPLACE FUNCTION public.create_supplier_payment_idempotent(
   _idempotency_key uuid
 )
 RETURNS public.supplier_payments
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog, public, private, auth, pg_temp
 LANGUAGE sql
 SECURITY INVOKER
 SET search_path = pg_catalog, public, private, auth, pg_temp
