@@ -13,6 +13,7 @@ import { Loader2, FileText, Download, Calendar, TrendingUp, Wallet, Package, Use
 import { formatMoney } from "@/lib/format";
 import { PageHeader } from "@/components/page-header";
 import { buildCsv, calculatePercentChange, calculateProfitMetrics, fetchAllRows } from "@/lib/report-analytics";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/reports")({
   component: ReportsPage,
@@ -134,8 +135,11 @@ function ReportsPage() {
           if (branchId !== "all") query = query.eq("branch_id", branchId);
           else if (!isSuperOwner || companyId !== "all") {
             const allowedBranchIds = (branchesQuery.data ?? []).map((branch) => branch.id);
-            if (allowedBranchIds.length === 0) return Promise.resolve({ data: [], error: null });
-            query = query.in("branch_id", allowedBranchIds);
+            // General expenses have no branch_id. RLS still restricts which
+            // branchless rows this authenticated user can read.
+            query = allowedBranchIds.length
+              ? query.or(`branch_id.is.null,branch_id.in.(${allowedBranchIds.join(",")})`)
+              : query.is("branch_id", null);
           }
           return query.order("paid_at", { ascending: false }).range(pageFrom, pageTo);
         }) : Promise.resolve([]),
@@ -309,8 +313,11 @@ function ReportsPage() {
           if (branchId !== "all") query = query.eq("branch_id", branchId);
           else if (!isSuperOwner || companyId !== "all") {
             const allowedBranchIds = (branchesQuery.data ?? []).map((branch) => branch.id);
-            if (allowedBranchIds.length === 0) return Promise.resolve({ data: [], error: null });
-            query = query.in("branch_id", allowedBranchIds);
+            // General expenses have no branch_id. RLS still restricts which
+            // branchless rows this authenticated user can read.
+            query = allowedBranchIds.length
+              ? query.or(`branch_id.is.null,branch_id.in.(${allowedBranchIds.join(",")})`)
+              : query.is("branch_id", null);
           }
           return query.range(pageFrom, pageTo);
         }) : Promise.resolve([]),
@@ -591,10 +598,25 @@ function ReportsPage() {
   if (report.isError) {
     return (
       <div className="space-y-6">
-        <PageHeader title="التقارير" subtitle="تعذر تحميل بيانات التقرير." />
-        <Card><CardContent className="flex flex-col items-center gap-3 p-6 text-center">
+        <PageHeader title="التقارير" subtitle="تعذر تحميل بيانات التقرير. يمكنك تعديل الفترة ثم إعادة المحاولة." />
+        <Card>
+          <CardContent className="grid grid-cols-1 gap-3 p-4 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div className="space-y-2">
+              <Label className="text-xs">تاريخ البداية</Label>
+              <Input type="date" value={from} onChange={(event) => setFrom(event.target.value)} disabled={!canFilterReports} />
+            </div>
+            <div className="space-y-2">
+              <Label className="text-xs">تاريخ النهاية</Label>
+              <Input type="date" value={to} onChange={(event) => setTo(event.target.value)} disabled={!canFilterReports} />
+            </div>
+            <Button variant="outline" onClick={() => void report.refetch()} disabled={report.isFetching || !from || !to}>
+              {report.isFetching ? <Loader2 className="ml-2 h-4 w-4 animate-spin" /> : null}
+              إعادة المحاولة
+            </Button>
+          </CardContent>
+        </Card>
+        <Card><CardContent className="p-6 text-center">
           <p role="alert" className="text-sm text-destructive">{report.error instanceof Error ? report.error.message : "حدث خطأ أثناء تحميل التقارير."}</p>
-          <Button variant="outline" onClick={() => void report.refetch()}>إعادة المحاولة</Button>
         </CardContent></Card>
       </div>
     );
@@ -610,8 +632,15 @@ function ReportsPage() {
   }
 
   const exportCsv = (rows: Array<Record<string, string | number>>, filename: string) => {
+    if (rows.length === 0) {
+      toast.info("لا توجد بيانات لتصديرها ضمن الفترة المحددة.");
+      return;
+    }
     const csv = buildCsv(rows);
-    if (!csv) return;
+    if (!csv) {
+      toast.error("تعذر إنشاء ملف CSV.");
+      return;
+    }
     const blob = new Blob(["\\ufeff" + csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
