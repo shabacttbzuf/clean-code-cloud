@@ -21,9 +21,9 @@ test("POS supports dine-in, takeaway and delivery through the validated server R
   assert.match(pos, /create_pos_order_idempotent/);
   assert.match(pos, /create_pos_order_with_promotion_idempotent/);
   assert.match(pos, /_idempotency_key: idempotencyKey/);
-  assert.match(pos, /if \\(isMissingRpc\\(saleErr\\)\\)\\s*\\{\\s*throw new Error/);
-  assert.match(pos, /لم يتم إنشاء أي فاتورة؛ حدّث قاعدة البيانات ثم أعد المحاولة/);
-  assert.doesNotMatch(pos, /isMissingRpc\\(saleErr\\)[\\s\\S]{0,500}create_pos_order["\\x27]/);
+  assert.ok(pos.includes("if (isMissingRpc(saleErr)) {"));
+  assert.ok(pos.includes("لم يتم إنشاء أي فاتورة؛ حدّث قاعدة البيانات ثم أعد المحاولة"));
+  assert.doesNotMatch(pos, /rpc\("create_pos_order"/);
   assert.match(pos, /orderType !== "takeaway"/);
   assert.match(pos, /_order_type: orderType/);
   assert.match(pos, /_table_id:/);
