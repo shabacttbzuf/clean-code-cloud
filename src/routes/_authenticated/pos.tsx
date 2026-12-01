@@ -273,7 +273,11 @@ function POSWorkspace() {
   const [reviewOpen, setReviewOpen] = useState(restoredWorkspace.reviewOpen ?? false);
   const [reviewMethod, setReviewMethod] = useState<PaymentUI>(restoredWorkspace.reviewMethod ?? "cash");
   const printWindowRef = useRef<Window | null>(null);
+  const previousBranchContextRef = useRef({ tenantId, userId, branchId });
   useEffect(() => {
+    // Do not persist the old tenant/user/branch cart under the new context during the switch render.
+    const previousContext = previousBranchContextRef.current;
+    if (previousContext.tenantId !== tenantId || previousContext.userId !== userId || previousContext.branchId !== branchId) return;
     savePOSWorkspaceSnapshot(workspaceStorageKey, {
       branchId, search, catFilter, cart, discount, selectedPromotionId, selectedCustomerId,
       orderType, selectedTableId, deliveryName, deliveryPhone, deliveryAddress,
@@ -326,18 +330,50 @@ function POSWorkspace() {
   }, [membership?.branch_id, isSuperOwner, branchId]);
 
   useEffect(() => {
-    if (branchId) return;
-    if (membership?.branch_id) setBranchId(membership.branch_id);
-    else if (branches.data && branches.data.length > 0) setBranchId(branches.data[0].id);
-  }, [branches.data, membership, branchId]);
+    if (!branches.isSuccess) return;
+    const allowedBranches = branches.data ?? [];
+    if (branchId && allowedBranches.some((branch) => branch.id === branchId)) return;
+    const fallbackBranchId = membership?.branch_id && allowedBranches.some((branch) => branch.id === membership.branch_id)
+      ? membership.branch_id
+      : allowedBranches[0]?.id ?? null;
+    if (branchId !== fallbackBranchId) setBranchId(fallbackBranchId);
+  }, [branches.isSuccess, branches.data, membership?.branch_id, branchId]);
 
-  const previousBranchIdRef = useRef(branchId);
   useEffect(() => {
-    if (previousBranchIdRef.current === branchId) return;
-    previousBranchIdRef.current = branchId;
+    const previousContext = previousBranchContextRef.current;
+    if (previousContext.tenantId === tenantId && previousContext.userId === userId && previousContext.branchId === branchId) return;
+    previousBranchContextRef.current = { tenantId, userId, branchId };
+
+    if (cart.length > 0 && previousContext.tenantId && previousContext.userId) {
+      const previousDraftKey = `${DRAFTS_KEY}:${previousContext.tenantId}:${previousContext.userId}:${previousContext.branchId ?? "none"}`;
+      const previousDrafts = loadDrafts(previousDraftKey);
+      const branchDraft: Draft = {
+        id: crypto.randomUUID(),
+        cart: cart.map((item) => ({ ...item })),
+        discount,
+        created_at: new Date().toISOString(),
+      };
+      saveDrafts([branchDraft, ...previousDrafts].slice(0, 100), previousDraftKey);
+      toast.info("تم حفظ الفاتورة كمسودة للفرع السابق قبل تغيير الفرع.");
+    }
+
+    // Never carry an invoice, customer, table, promotion or payment amount into another branch.
+    setCart([]);
+    setDiscount("0");
     setSelectedPromotionId("");
+    setSelectedCustomerId("none");
+    setOrderType("takeaway");
     setSelectedTableId("none");
-  }, [branchId]);
+    setDeliveryName("");
+    setDeliveryPhone("");
+    setDeliveryAddress("");
+    setDeliveryFeeInput("0");
+    setPaidAmount("");
+    setOpeningBalance("0");
+    setReviewOpen(false);
+    setReviewMethod("cash");
+    setDraftsOpen(false);
+  }, [branchId, cart, discount, tenantId, userId]);
 
   const currentBranch = useMemo(
     () => branches.data?.find((b) => b.id === branchId) ?? null,
