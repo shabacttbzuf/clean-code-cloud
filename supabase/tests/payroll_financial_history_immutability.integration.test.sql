@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(23);
+SELECT plan(19);
 
 -- Synthetic tenant, employee and payroll records. Everything is rolled back.
 INSERT INTO auth.users (
