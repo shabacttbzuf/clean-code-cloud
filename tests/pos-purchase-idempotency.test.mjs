@@ -47,7 +47,7 @@ test("database idempotency stores unique keys and rejects mismatched request reu
   assert.match(migration, /trg_guard_sales_idempotency_insert/);
   assert.match(migration, /trg_guard_purchases_idempotency_insert/);
   assert.match(migration, /idempotency_write_contexts/);
-  assert.match(guardMigration, /private\\.idempotency_write_contexts/);
+  assert.match(guardMigration, /private\.idempotency_write_contexts/);
   assert.doesNotMatch(guardMigration, /current_setting/);
   assert.match(refundsMigration, /create_sale_refund_idempotent/);
   assert.match(refundsMigration, /create_purchase_return_idempotent/);
@@ -57,7 +57,7 @@ test("database idempotency stores unique keys and rejects mismatched request reu
 });
 
 test("all three idempotency wrappers create a private one-row write capability before updating", () => {
-  const marker = /INSERT INTO private\\.idempotency_write_contexts/g;
+  const marker = /INSERT INTO private\.idempotency_write_contexts/g;
   for (const [name, wrapper] of [
     ["standard POS", standardPosWrapper],
     ["promotion POS", promotionPosWrapper],
