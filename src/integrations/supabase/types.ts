@@ -1585,14 +1585,10 @@ export type Database = {
           attendance_days: number | null
           base_salary: number
           bonus_details: Json
-          bonus_details: Json
           bonuses_total: number
-          bonus_details: Json
           created_at: string
           daily_rate: number | null
           deductions_total: number
-          deduction_details: Json
-          deduction_details: Json
           deduction_details: Json
           employee_id: string
           gross: number
