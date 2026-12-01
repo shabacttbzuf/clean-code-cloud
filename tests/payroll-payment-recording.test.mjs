@@ -1,0 +1,37 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const migration = readFileSync(
+  new URL("../supabase/migrations/20261201170000_record_payroll_disbursements.sql", import.meta.url),
+  "utf8",
+);
+const handlerSource = readFileSync(new URL("../src/lib/hr.functions.ts", import.meta.url), "utf8");
+const handler = handlerSource.split("export const markPayrollPaid =")[1]?.split("/**")[0] ?? "";
+const ui = readFileSync(new URL("../src/routes/_authenticated/hr.payroll.tsx", import.meta.url), "utf8");
+
+test("payroll payment records are persisted through one database RPC, not a status-only update", () => {
+  assert.match(handler, /rpc\("mark_payroll_paid"/);
+  assert.match(handler, /_payment_method: data\.payment_method/);
+  assert.match(handler, /_cash_session_id: data\.cash_session_id/);
+  assert.doesNotMatch(handler, /from\("payroll_runs"\)[\s\S]*?\.update\(/);
+});
+
+test("payroll UI requires a cash session or a non-cash payment reference", () => {
+  assert.match(ui, /payroll-payment-cash-sessions/);
+  assert.match(ui, /paymentMethod === "cash" \? paymentCashSessionId/);
+  assert.match(ui, /!paymentReference\.trim\(\)/);
+  assert.match(ui, /مرجع التحويل أو البطاقة/);
+});
+
+test("payroll disbursement is atomic, branch-bound and included in cash close", () => {
+  assert.match(migration, /SELECT \* INTO v_run[\s\S]*FOR UPDATE/);
+  assert.match(migration, /private\.can_access_payroll_run_record/);
+  assert.match(migration, /cash_session_id = _cash_session_id/);
+  assert.match(migration, /FROM public\.payroll_runs pr[\s\S]*pr\.payment_method = 'cash'/);
+  assert.match(migration, /Paid payroll history is immutable/);
+});
+
+test("legacy paid payroll runs are explicitly identified instead of inventing missing payment details", () => {
+  assert.match(ui, /سجل دفع قديم؛ لم تُحفظ فيه طريقة الصرف أو مرجعه/);
+});
