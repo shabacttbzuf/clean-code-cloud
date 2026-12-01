@@ -311,8 +311,9 @@
 157. `supabase/migrations/20261201150000_validate_inventory_quantity_nonnegative.sql`
 158. `supabase/migrations/20261201160000_validate_leave_request_constraints.sql`
 159. `supabase/migrations/20261201170000_record_payroll_disbursements.sql`
+160. `supabase/migrations/20261201180000_immutable_payroll_financial_history.sql`
 
-**الإجمالي: 159 ترحيلاً.**
+**الإجمالي: 160 ترحيلاً.**
 
 ملاحظة مصالحة: ترحيل تحسين سياسات notification_reads طُبق مرة واحدة على الإنتاج بالإصدار `20261130194848`.
 ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق مرة واحدة على الإنتاج بالإصدار `20261130203911`.
