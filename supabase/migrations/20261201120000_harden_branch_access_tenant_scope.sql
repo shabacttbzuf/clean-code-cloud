@@ -29,6 +29,7 @@ AS $function$
               AND tenant_owner.tenant_id = _tenant_id
               AND tenant_owner.role = 'owner'
               AND tenant_owner.company_id IS NULL
+              AND tenant_owner.branch_id IS NULL
           )
         )
       )
@@ -59,6 +60,7 @@ AS $function$
                   AND (
                     (
                       ur.role IN ('owner', 'manager', 'accountant')
+                      AND ur.branch_id IS NULL
                       AND (
                         (ur.company_id IS NOT NULL AND b.company_id = ur.company_id)
                         OR (ur.company_id IS NULL AND b.company_id IS NULL)
