@@ -326,18 +326,51 @@ function POSWorkspace() {
   }, [membership?.branch_id, isSuperOwner, branchId]);
 
   useEffect(() => {
-    if (branchId) return;
-    if (membership?.branch_id) setBranchId(membership.branch_id);
-    else if (branches.data && branches.data.length > 0) setBranchId(branches.data[0].id);
-  }, [branches.data, membership, branchId]);
+    if (!branches.isSuccess) return;
+    const allowedBranches = branches.data ?? [];
+    if (branchId && allowedBranches.some((branch) => branch.id === branchId)) return;
+    const fallbackBranchId = membership?.branch_id && allowedBranches.some((branch) => branch.id === membership.branch_id)
+      ? membership.branch_id
+      : allowedBranches[0]?.id ?? null;
+    if (branchId !== fallbackBranchId) setBranchId(fallbackBranchId);
+  }, [branches.isSuccess, branches.data, membership?.branch_id, branchId]);
 
   const previousBranchIdRef = useRef(branchId);
   useEffect(() => {
-    if (previousBranchIdRef.current === branchId) return;
+    const previousBranchId = previousBranchIdRef.current;
+    if (previousBranchId === branchId) return;
     previousBranchIdRef.current = branchId;
+
+    if (cart.length > 0) {
+      const previousDraftKey = `${DRAFTS_KEY}:${tenantId ?? "none"}:${userId ?? "none"}:${previousBranchId ?? "none"}`;
+      const previousDrafts = loadDrafts(previousDraftKey);
+      const branchDraft: Draft = {
+        id: crypto.randomUUID(),
+        cart: cart.map((item) => ({ ...item })),
+        discount,
+        created_at: new Date().toISOString(),
+      };
+      saveDrafts([branchDraft, ...previousDrafts].slice(0, 100), previousDraftKey);
+      toast.info("تم حفظ الفاتورة كمسودة للفرع السابق قبل تغيير الفرع.");
+    }
+
+    // Never carry an invoice, customer, table, promotion or payment amount into another branch.
+    setCart([]);
+    setDiscount("0");
     setSelectedPromotionId("");
+    setSelectedCustomerId("none");
+    setOrderType("takeaway");
     setSelectedTableId("none");
-  }, [branchId]);
+    setDeliveryName("");
+    setDeliveryPhone("");
+    setDeliveryAddress("");
+    setDeliveryFeeInput("0");
+    setPaidAmount("");
+    setOpeningBalance("0");
+    setReviewOpen(false);
+    setReviewMethod("cash");
+    setDraftsOpen(false);
+  }, [branchId, cart, discount, tenantId, userId]);
 
   const currentBranch = useMemo(
     () => branches.data?.find((b) => b.id === branchId) ?? null,
