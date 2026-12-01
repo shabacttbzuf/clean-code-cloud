@@ -20,6 +20,7 @@ test("supplier payment creation enforces the same suppliers.manage and branch po
   assert.match(migration, /suppliers\.manage/);
   assert.match(migration, /private\.can_access_branch/);
   assert.match(migration, /public\.suppliers/);
+  assert.match(migration, /v_supplier\.is_active/);
 });
 
 test("supplier payment retries serialize and reject changed payload reuse", () => {
