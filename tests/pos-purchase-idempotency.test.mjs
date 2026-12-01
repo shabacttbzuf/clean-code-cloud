@@ -10,6 +10,7 @@ const migration = readFileSync(
 );
 const pos = readFileSync(new URL("../src/routes/_authenticated/pos.tsx", import.meta.url), "utf8");
 const purchases = readFileSync(new URL("../src/routes/_authenticated/purchases.tsx", import.meta.url), "utf8");
+const saleDetail = readFileSync(new URL("../src/routes/_authenticated/sales.$id.tsx", import.meta.url), "utf8");
 
 const standardPosWrapper = migration.split("CREATE OR REPLACE FUNCTION private.create_pos_order_idempotent")[1]?.split("$function$;")[0] ?? "";
 const promotionPosWrapper = migration.split("CREATE OR REPLACE FUNCTION private.create_pos_order_with_promotion_idempotent")[1]?.split("$function$;")[0] ?? "";
@@ -77,4 +78,15 @@ test("idempotent retries return the original record before checking branch activ
   assert.ok(posBody.indexOf("SELECT s.* INTO v_sale") < posBody.indexOf("b.is_active = true"));
   assert.ok(promoBody.indexOf("SELECT s.* INTO v_sale") < promoBody.indexOf("b.is_active = true"));
   assert.ok(purchaseBody.indexOf("SELECT p.* INTO v_purchase") < purchaseBody.indexOf("b.is_active = true"));
+});
+
+test("refunds and supplier returns use server idempotency RPCs and stable retry keys", () => {
+  assert.match(saleDetail, /create_sale_refund_idempotent/);
+  assert.match(saleDetail, /getOrCreateIdempotencyKey/);
+  assert.match(saleDetail, /clearIdempotencyKey/);
+  assert.match(purchases, /create_purchase_return_idempotent/);
+  assert.match(purchases, /getOrCreateIdempotencyKey/);
+  assert.match(purchases, /clearIdempotencyKey/);
+  assert.match(refundsMigration, /pg_advisory_xact_lock/);
+  assert.match(refundsMigration, /idempotency_hash IS DISTINCT FROM v_request_hash/);
 });
