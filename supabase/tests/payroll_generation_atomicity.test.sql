@@ -55,7 +55,11 @@ SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(u
 
 SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure), 'only unclaimed bonus and deduction rows are consumed');
 
-SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure), 'rejected payroll history does not block a corrected generation');
+SELECT ok(
+  (SELECT position('status <> ''rejected''' in prosrc) > 0
+   FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
+  'rejected payroll history does not block a corrected generation'
+);
 
 SELECT ok(
   (SELECT position('v_existing_created_by IS DISTINCT FROM v_actor_id' in prosrc) > 0
