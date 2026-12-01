@@ -19937,8 +19937,1226 @@ COMMIT;
 
 -- END MIGRATION: 20261201020000_allow_payroll_rerun_after_rejection.sql
 
+
+
 -- =====================================================================
+-- SOURCE MIGRATION: 20261201030000_atomic_payroll_generation.sql
+-- =====================================================================
+
+-- Generate a payroll run, its items, and bonus/deduction links in one transaction.
+-- The authenticated actor and company/branch scope are revalidated in the database.
+BEGIN;
+
+ALTER TABLE public.payroll_items
+  ADD COLUMN IF NOT EXISTS bonus_details jsonb NOT NULL DEFAULT '[]'::jsonb,
+  ADD COLUMN IF NOT EXISTS deduction_details jsonb NOT NULL DEFAULT '[]'::jsonb;
+
+DO $constraints$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_items'::regclass AND conname='payroll_items_bonus_details_array_check') THEN
+    ALTER TABLE public.payroll_items ADD CONSTRAINT payroll_items_bonus_details_array_check CHECK (jsonb_typeof(bonus_details)='array') NOT VALID;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_items'::regclass AND conname='payroll_items_deduction_details_array_check') THEN
+    ALTER TABLE public.payroll_items ADD CONSTRAINT payroll_items_deduction_details_array_check CHECK (jsonb_typeof(deduction_details)='array') NOT VALID;
+  END IF;
+END;
+$constraints$;
+
+ALTER TABLE public.payroll_items VALIDATE CONSTRAINT payroll_items_bonus_details_array_check;
+ALTER TABLE public.payroll_items VALIDATE CONSTRAINT payroll_items_deduction_details_array_check;
+
+CREATE OR REPLACE FUNCTION private.run_monthly_payroll(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _month integer,
+  _year integer
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_actor_company_id uuid;
+  v_branch_company_id uuid;
+  v_is_super_owner boolean := false;
+  v_is_tenant_owner boolean := false;
+  v_start_date date;
+  v_end_date date;
+  v_run_id uuid;
+  v_employee record;
+  v_bonus record;
+  v_deduction record;
+  v_attendance record;
+  v_existing_created_by uuid;
+  v_existing_run_id uuid;
+  v_bonus_details jsonb;
+  v_deduction_details jsonb;
+  v_item_id uuid;
+  v_bonus_ids uuid[];
+  v_deduction_ids uuid[];
+  v_bonus_total numeric;
+  v_manual_deductions numeric;
+  v_present_days numeric;
+  v_holidays integer;
+  v_leave_days integer;
+  v_unexcused_absent integer;
+  v_total_late_minutes numeric;
+  v_overtime_hours numeric;
+  v_worked_hours numeric;
+  v_working_days numeric;
+  v_working_hours_per_day numeric;
+  v_base_monthly numeric;
+  v_daily_rate numeric;
+  v_hourly_rate numeric;
+  v_salary_type text;
+  v_overtime_amount numeric;
+  v_base_earnings numeric;
+  v_absence_deduction numeric;
+  v_late_deduction numeric;
+  v_deductions_total numeric;
+  v_gross numeric;
+  v_net numeric;
+  v_total_gross numeric := 0;
+  v_total_net numeric := 0;
+  v_total_bonuses numeric := 0;
+  v_total_deductions numeric := 0;
+  v_employee_count integer := 0;
+  v_updated_count integer;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required to generate payroll' USING ERRCODE = '28000';
+  END IF;
+
+  IF _tenant_id IS NULL OR _month IS NULL OR _year IS NULL
+     OR _month NOT BETWEEN 1 AND 12 OR _year NOT BETWEEN 2020 AND 2100 THEN
+    RAISE EXCEPTION 'Invalid payroll tenant or period' USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT private.has_permission(v_actor_id, _tenant_id, 'payroll.run') THEN
+    RAISE EXCEPTION 'Missing payroll.run permission' USING ERRCODE = '42501';
+  END IF;
+
+  v_is_super_owner := private.is_super_owner(v_actor_id);
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.user_roles ur
+    WHERE ur.user_id = v_actor_id
+      AND ur.tenant_id = _tenant_id
+      AND ur.role = 'owner'
+      AND ur.company_id IS NULL
+      AND ur.branch_id IS NULL
+  ) INTO v_is_tenant_owner;
+
+  IF _branch_id IS NOT NULL THEN
+    SELECT b.company_id
+      INTO v_branch_company_id
+    FROM public.branches b
+    WHERE b.id = _branch_id
+      AND b.tenant_id = _tenant_id
+      AND b.is_active = true;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Requested branch does not exist or is inactive in this tenant'
+        USING ERRCODE = 'P0002';
+    END IF;
+
+    IF NOT v_is_super_owner AND NOT v_is_tenant_owner AND NOT EXISTS (
+      SELECT 1
+      FROM public.user_roles ur
+      WHERE ur.user_id = v_actor_id
+        AND ur.tenant_id = _tenant_id
+        AND (
+          (
+            ur.branch_id = _branch_id
+            AND (ur.company_id IS NULL OR ur.company_id IS NOT DISTINCT FROM v_branch_company_id)
+          )
+          OR (
+            ur.branch_id IS NULL
+            AND v_branch_company_id IS NOT NULL
+            AND ur.company_id = v_branch_company_id
+          )
+        )
+    ) THEN
+      RAISE EXCEPTION 'Requested branch is outside the actor company/branch membership'
+        USING ERRCODE = '42501';
+    END IF;
+  ELSIF NOT v_is_super_owner AND NOT v_is_tenant_owner THEN
+    SELECT p.company_id
+      INTO v_actor_company_id
+    FROM public.profiles p
+    WHERE p.id = v_actor_id
+      AND p.tenant_id = _tenant_id;
+
+    IF v_actor_company_id IS NULL OR NOT EXISTS (
+      SELECT 1
+      FROM public.user_roles ur
+      WHERE ur.user_id = v_actor_id
+        AND ur.tenant_id = _tenant_id
+        AND ur.company_id = v_actor_company_id
+        AND ur.branch_id IS NULL
+    ) THEN
+      RAISE EXCEPTION 'Company-wide payroll requires a matching company membership'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  v_start_date := make_date(_year, _month, 1);
+  v_end_date := (v_start_date + interval '1 month - 1 day')::date;
+
+  -- Serialize all payroll generation for the same tenant and period. The
+  -- employee row locks below also prevent overlapping company/branch runs.
+  PERFORM pg_advisory_xact_lock(
+    hashtextextended(_tenant_id::text || ':' || _year::text || ':' || _month::text, 0)
+  );
+
+  SELECT pr.id, pr.created_by
+    INTO v_run_id, v_existing_created_by
+  FROM public.payroll_runs pr
+  WHERE pr.tenant_id = _tenant_id
+    AND pr.branch_id IS NOT DISTINCT FROM _branch_id
+    AND pr.period_year = _year
+    AND pr.period_month = _month
+    AND pr.status <> 'rejected'
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_existing_created_by IS DISTINCT FROM v_actor_id THEN
+      RAISE EXCEPTION 'Payroll cycle already exists for this tenant, branch, and period'
+        USING ERRCODE = '23505';
+    END IF;
+
+    SELECT count(*)::integer
+      INTO v_employee_count
+    FROM public.payroll_items pi
+    WHERE pi.tenant_id = _tenant_id
+      AND pi.payroll_run_id = v_run_id;
+
+    RETURN jsonb_build_object(
+      'run_id', v_run_id,
+      'employees_count', v_employee_count
+    );
+  END IF;
+
+  INSERT INTO public.payroll_runs (
+    tenant_id, branch_id, period_month, period_year, status, created_by
+  ) VALUES (
+    _tenant_id, _branch_id, _month, _year, 'draft', v_actor_id
+  )
+  RETURNING id INTO v_run_id;
+
+  FOR v_employee IN
+    SELECT
+      e.id,
+      e.base_salary,
+      e.daily_salary,
+      e.hourly_salary,
+      e.salary_type,
+      e.working_hours_per_day,
+      e.working_days_per_month
+    FROM public.employees e
+    WHERE e.tenant_id = _tenant_id
+      AND e.status = 'active'
+      AND (
+        (_branch_id IS NOT NULL AND e.branch_id = _branch_id)
+        OR (
+          _branch_id IS NULL
+          AND (
+            v_is_super_owner
+            OR v_is_tenant_owner
+            OR (
+              v_actor_company_id IS NOT NULL
+              AND (
+                EXISTS (
+                  SELECT 1
+                  FROM public.branches employee_branch
+                  WHERE employee_branch.id = e.branch_id
+                    AND employee_branch.tenant_id = _tenant_id
+                    AND employee_branch.company_id = v_actor_company_id
+                )
+                OR (
+                  e.branch_id IS NULL
+                  AND private.can_access_creator_company(_tenant_id, e.created_by)
+                )
+              )
+            )
+          )
+        )
+      )
+    ORDER BY e.id
+    FOR UPDATE OF e
+  LOOP
+    v_employee_count := v_employee_count + 1;
+
+    -- An employee may belong to only one non-rejected payroll run per month,
+    -- even when a tenant-wide run overlaps a branch-specific run.
+    SELECT pr.id
+      INTO v_existing_run_id
+    FROM public.payroll_items pi
+    JOIN public.payroll_runs pr
+      ON pr.id = pi.payroll_run_id
+     AND pr.tenant_id = pi.tenant_id
+    WHERE pi.tenant_id = _tenant_id
+      AND pi.employee_id = v_employee.id
+      AND pr.period_year = _year
+      AND pr.period_month = _month
+      AND pr.status <> 'rejected'
+    LIMIT 1
+    FOR UPDATE OF pr;
+
+    IF FOUND THEN
+      RAISE EXCEPTION 'Employee % already belongs to another non-rejected payroll run for this period', v_employee.id
+        USING ERRCODE = '23505';
+    END IF;
+
+    v_base_monthly := COALESCE(v_employee.base_salary, 0);
+    IF v_base_monthly::text IN ('NaN', 'Infinity', '-Infinity')
+       OR COALESCE(v_employee.daily_salary::text, '') IN ('NaN', 'Infinity', '-Infinity')
+       OR COALESCE(v_employee.hourly_salary::text, '') IN ('NaN', 'Infinity', '-Infinity')
+       OR COALESCE(v_employee.working_hours_per_day::text, '') IN ('NaN', 'Infinity', '-Infinity') THEN
+      RAISE EXCEPTION 'Non-finite salary configuration for employee %', v_employee.id USING ERRCODE = '22003';
+    END IF;
+    v_working_days := GREATEST(1, COALESCE(NULLIF(v_employee.working_days_per_month, 0), 26));
+    v_working_hours_per_day := GREATEST(1, COALESCE(NULLIF(v_employee.working_hours_per_day, 0), 8));
+    v_daily_rate := COALESCE(NULLIF(v_employee.daily_salary, 0), v_base_monthly / v_working_days);
+    v_hourly_rate := COALESCE(NULLIF(v_employee.hourly_salary, 0), v_daily_rate / v_working_hours_per_day);
+    IF v_daily_rate::text IN ('NaN', 'Infinity', '-Infinity')
+       OR v_hourly_rate::text IN ('NaN', 'Infinity', '-Infinity') THEN
+      RAISE EXCEPTION 'Non-finite calculated salary rate for employee %', v_employee.id USING ERRCODE = '22003';
+    END IF;
+    v_salary_type := COALESCE(v_employee.salary_type, 'monthly');
+
+    v_bonus_ids := ARRAY[]::uuid[];
+    v_deduction_ids := ARRAY[]::uuid[];
+    v_bonus_details := '[]'::jsonb;
+    v_deduction_details := '[]'::jsonb;
+    v_bonus_total := 0;
+    v_manual_deductions := 0;
+
+    FOR v_bonus IN
+      SELECT b.id, b.amount, b.reason, b.bonus_type, b.applied_date
+      FROM public.bonuses b
+      WHERE b.tenant_id = _tenant_id
+        AND b.employee_id = v_employee.id
+        AND b.payroll_item_id IS NULL
+        AND b.applied_date BETWEEN v_start_date AND v_end_date
+      ORDER BY b.id
+      FOR UPDATE OF b
+    LOOP
+      IF v_bonus.amount::text IN ('NaN', 'Infinity', '-Infinity') THEN
+        RAISE EXCEPTION 'Non-finite bonus amount for employee %', v_employee.id USING ERRCODE = '22003';
+      END IF;
+      v_bonus_ids := array_append(v_bonus_ids, v_bonus.id);
+      v_bonus_details := v_bonus_details || jsonb_build_array(jsonb_build_object(
+        'id', v_bonus.id, 'amount', v_bonus.amount, 'reason', v_bonus.reason,
+        'type', v_bonus.bonus_type, 'applied_date', v_bonus.applied_date
+      ));
+      v_bonus_total := v_bonus_total + v_bonus.amount;
+    END LOOP;
+
+    FOR v_deduction IN
+      SELECT d.id, d.amount, d.reason, d.deduction_type, d.applied_date
+      FROM public.deductions d
+      WHERE d.tenant_id = _tenant_id
+        AND d.employee_id = v_employee.id
+        AND d.payroll_item_id IS NULL
+        AND d.applied_date BETWEEN v_start_date AND v_end_date
+      ORDER BY d.id
+      FOR UPDATE OF d
+    LOOP
+      IF v_deduction.amount::text IN ('NaN', 'Infinity', '-Infinity') THEN
+        RAISE EXCEPTION 'Non-finite deduction amount for employee %', v_employee.id USING ERRCODE = '22003';
+      END IF;
+      v_deduction_ids := array_append(v_deduction_ids, v_deduction.id);
+      v_deduction_details := v_deduction_details || jsonb_build_array(jsonb_build_object(
+        'id', v_deduction.id, 'amount', v_deduction.amount, 'reason', v_deduction.reason,
+        'type', v_deduction.deduction_type, 'applied_date', v_deduction.applied_date
+      ));
+      v_manual_deductions := v_manual_deductions + v_deduction.amount;
+    END LOOP;
+
+    v_present_days := 0;
+    v_holidays := 0;
+    v_leave_days := 0;
+    v_unexcused_absent := 0;
+    v_total_late_minutes := 0;
+    v_overtime_hours := 0;
+    v_worked_hours := 0;
+
+    FOR v_attendance IN
+      SELECT a.status, a.hours_worked, a.late_minutes, a.overtime_hours
+      FROM public.attendance a
+      WHERE a.tenant_id = _tenant_id
+        AND a.employee_id = v_employee.id
+        AND a.date BETWEEN v_start_date AND v_end_date
+      ORDER BY a.date
+      FOR SHARE OF a
+    LOOP
+      IF v_attendance.hours_worked::text IN ('NaN', 'Infinity', '-Infinity')
+         OR COALESCE(v_attendance.late_minutes, 0)::text IN ('NaN', 'Infinity', '-Infinity')
+         OR COALESCE(v_attendance.overtime_hours, 0)::text IN ('NaN', 'Infinity', '-Infinity') THEN
+        RAISE EXCEPTION 'Non-finite attendance value for employee %', v_employee.id USING ERRCODE = '22003';
+      END IF;
+
+      IF v_attendance.status = 'present' THEN
+        v_present_days := v_present_days + 1;
+      ELSIF v_attendance.status = 'half_day' THEN
+        v_present_days := v_present_days + 0.5;
+      ELSIF v_attendance.status = 'holiday' THEN
+        v_holidays := v_holidays + 1;
+      ELSIF v_attendance.status = 'leave' THEN
+        v_leave_days := v_leave_days + 1;
+      ELSIF v_attendance.status = 'absent' THEN
+        v_unexcused_absent := v_unexcused_absent + 1;
+      END IF;
+
+      v_total_late_minutes := v_total_late_minutes + COALESCE(v_attendance.late_minutes, 0);
+      v_overtime_hours := v_overtime_hours + COALESCE(v_attendance.overtime_hours, 0);
+      v_worked_hours := v_worked_hours + COALESCE(v_attendance.hours_worked, 0);
+    END LOOP;
+
+    v_overtime_amount := round(v_overtime_hours * v_hourly_rate * 1.5, 2);
+    IF v_salary_type = 'daily' THEN
+      v_base_earnings := v_present_days * v_daily_rate;
+    ELSIF v_salary_type = 'hourly' THEN
+      v_base_earnings := GREATEST(0, v_worked_hours - v_overtime_hours) * v_hourly_rate;
+    ELSE
+      v_base_earnings := v_base_monthly;
+    END IF;
+
+    v_absence_deduction := CASE
+      WHEN v_salary_type = 'monthly' THEN round(v_unexcused_absent * v_daily_rate, 2)
+      ELSE 0
+    END;
+    v_late_deduction := CASE
+      WHEN v_salary_type = 'hourly' THEN 0
+      ELSE round((v_total_late_minutes / 60) * v_hourly_rate, 2)
+    END;
+
+    v_deductions_total := round(v_manual_deductions + v_absence_deduction + v_late_deduction, 2);
+    v_gross := round(v_base_earnings + v_bonus_total + v_overtime_amount, 2);
+    v_net := round(v_gross - v_deductions_total, 2);
+
+    INSERT INTO public.payroll_items (
+      tenant_id, payroll_run_id, employee_id, base_salary, daily_rate, hourly_rate,
+      working_hours, attendance_days, overtime_hours, overtime_amount,
+      absence_deduction, late_deduction, holidays_count, leave_days,
+      bonuses_total, deductions_total, bonus_details, deduction_details, gross, net
+    ) VALUES (
+      _tenant_id, v_run_id, v_employee.id, v_base_monthly, v_daily_rate, v_hourly_rate,
+      v_worked_hours, v_present_days, v_overtime_hours, v_overtime_amount,
+      v_absence_deduction, v_late_deduction, v_holidays, v_leave_days,
+      v_bonus_total, v_deductions_total, v_bonus_details, v_deduction_details, v_gross, v_net
+    )
+    RETURNING id INTO v_item_id;
+
+    IF cardinality(v_bonus_ids) > 0 THEN
+      UPDATE public.bonuses
+      SET payroll_item_id = v_item_id
+      WHERE id = ANY(v_bonus_ids)
+        AND tenant_id = _tenant_id
+        AND employee_id = v_employee.id
+        AND payroll_item_id IS NULL;
+      GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+      IF v_updated_count <> cardinality(v_bonus_ids) THEN
+        RAISE EXCEPTION 'Bonus rows changed while payroll was being generated for employee %', v_employee.id
+          USING ERRCODE = '40001';
+      END IF;
+    END IF;
+
+    IF cardinality(v_deduction_ids) > 0 THEN
+      UPDATE public.deductions
+      SET payroll_item_id = v_item_id
+      WHERE id = ANY(v_deduction_ids)
+        AND tenant_id = _tenant_id
+        AND employee_id = v_employee.id
+        AND payroll_item_id IS NULL;
+      GET DIAGNOSTICS v_updated_count = ROW_COUNT;
+      IF v_updated_count <> cardinality(v_deduction_ids) THEN
+        RAISE EXCEPTION 'Deduction rows changed while payroll was being generated for employee %', v_employee.id
+          USING ERRCODE = '40001';
+      END IF;
+    END IF;
+
+    v_total_gross := v_total_gross + v_gross;
+    v_total_net := v_total_net + v_net;
+    v_total_bonuses := v_total_bonuses + v_bonus_total;
+    v_total_deductions := v_total_deductions + v_deductions_total;
+  END LOOP;
+
+  IF v_employee_count = 0 THEN
+    RAISE EXCEPTION 'No active employees are available in the requested scope'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  UPDATE public.payroll_runs
+  SET total_gross = v_total_gross,
+      total_net = v_total_net,
+      total_bonuses = v_total_bonuses,
+      total_deductions = v_total_deductions,
+      updated_at = now()
+  WHERE id = v_run_id
+    AND tenant_id = _tenant_id;
+
+  RETURN jsonb_build_object(
+    'run_id', v_run_id,
+    'employees_count', v_employee_count,
+    'total_gross', v_total_gross,
+    'total_net', v_total_net,
+    'total_bonuses', v_total_bonuses,
+    'total_deductions', v_total_deductions
+  );
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.run_monthly_payroll(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _month integer,
+  _year integer
+)
+RETURNS jsonb
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.run_monthly_payroll($1, $2, $3, $4);
+$function$;
+
+REVOKE ALL ON FUNCTION private.run_monthly_payroll(uuid, uuid, integer, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.run_monthly_payroll(uuid, uuid, integer, integer)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION public.run_monthly_payroll(uuid, uuid, integer, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.run_monthly_payroll(uuid, uuid, integer, integer)
+  TO authenticated;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201030000_atomic_payroll_generation.sql
+
+
+
+-- =====================================================================
+-- SOURCE MIGRATION: 20261201040000_protect_financial_history_from_delete.sql
+-- =====================================================================
+
+-- Preserve posted sales, purchases, payments, refunds, returns, cash sessions,
+-- and payroll history. Corrections must use explicit reversal/rejection flows.
+BEGIN;
+
+CREATE POLICY financial_history_no_delete_sales
+  ON public.sales AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+CREATE POLICY financial_history_no_delete_sale_items
+  ON public.sale_items AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+CREATE POLICY financial_history_no_delete_sale_refunds
+  ON public.sale_refunds AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+CREATE POLICY financial_history_no_delete_sale_refund_items
+  ON public.sale_refund_items AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+
+CREATE POLICY financial_history_no_delete_purchases
+  ON public.purchases AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+CREATE POLICY financial_history_no_delete_purchase_items
+  ON public.purchase_items AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+CREATE POLICY financial_history_no_delete_purchase_returns
+  ON public.purchase_returns AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+CREATE POLICY financial_history_no_delete_purchase_return_items
+  ON public.purchase_return_items AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+
+CREATE POLICY financial_history_no_delete_payments
+  ON public.payments AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+CREATE POLICY financial_history_no_delete_cash_sessions
+  ON public.cash_sessions AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+CREATE POLICY financial_history_no_delete_payroll_runs
+  ON public.payroll_runs AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+CREATE POLICY financial_history_no_delete_payroll_items
+  ON public.payroll_items AS RESTRICTIVE FOR DELETE TO authenticated USING (false);
+
+-- Pending compensation can still be corrected before payroll generation.
+-- Once linked to a payroll item, its source record becomes immutable.
+CREATE POLICY protect_payroll_linked_bonuses
+  ON public.bonuses AS RESTRICTIVE FOR DELETE TO authenticated
+  USING (payroll_item_id IS NULL);
+CREATE POLICY protect_payroll_linked_deductions
+  ON public.deductions AS RESTRICTIVE FOR DELETE TO authenticated
+  USING (payroll_item_id IS NULL);
+
+COMMENT ON POLICY financial_history_no_delete_sales ON public.sales IS
+  'Posted sales are append-only; use cancellation/refund workflows instead of deleting invoices.';
+COMMENT ON POLICY financial_history_no_delete_purchases ON public.purchases IS
+  'Received purchases are append-only; use supplier-return workflows instead of deleting stock history.';
+COMMENT ON POLICY financial_history_no_delete_payments ON public.payments IS
+  'Payment rows are financial history and cannot be physically deleted by authenticated clients.';
+COMMENT ON POLICY financial_history_no_delete_payroll_runs ON public.payroll_runs IS
+  'Payroll runs, including rejected runs, remain as audit history.';
+COMMENT ON POLICY protect_payroll_linked_bonuses ON public.bonuses IS
+  'Bonus records linked to a payroll item cannot be deleted.';
+COMMENT ON POLICY protect_payroll_linked_deductions ON public.deductions IS
+  'Deduction records linked to a payroll item cannot be deleted.';
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201040000_protect_financial_history_from_delete.sql
+
+
+
+-- =====================================================================
+-- SOURCE MIGRATION: 20261201050000_enforce_pos_sale_create_permission.sql
+-- =====================================================================
+
+-- The newer POS order RPC is SECURITY DEFINER and previously relied on
+-- client-side permission gating plus the open cashier session. Enforce the
+-- POS action permission and branch scope at the sales row boundary as well.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION private.enforce_sale_create_authorization()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_jwt_role text := auth.jwt() ->> 'role';
+BEGIN
+  IF v_actor_id IS NULL THEN
+    IF v_jwt_role = 'service_role' OR session_user IN ('postgres', 'supabase_admin') THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Authenticated user is required to create a sale'
+      USING ERRCODE = '28000';
+  END IF;
+
+  IF NEW.cashier_id IS DISTINCT FROM v_actor_id THEN
+    RAISE EXCEPTION 'Sale cashier must match the authenticated user'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT public.has_permission(v_actor_id, NEW.tenant_id, 'pos.create_sale') THEN
+    RAISE EXCEPTION 'Missing pos.create_sale permission'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NEW.branch_id IS NULL
+     OR NOT private.can_access_branch(v_actor_id, NEW.tenant_id, NEW.branch_id) THEN
+    RAISE EXCEPTION 'Sale branch is outside the authenticated user scope'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1
+    FROM public.branches b
+    WHERE b.id = NEW.branch_id
+      AND b.tenant_id = NEW.tenant_id
+      AND b.is_active = true
+  ) THEN
+    RAISE EXCEPTION 'Sale branch does not exist or is inactive in this tenant'
+      USING ERRCODE = '23503';
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_enforce_sale_create_authorization ON public.sales;
+CREATE TRIGGER trg_enforce_sale_create_authorization
+  BEFORE INSERT ON public.sales
+  FOR EACH ROW
+  EXECUTE FUNCTION private.enforce_sale_create_authorization();
+
+REVOKE ALL ON FUNCTION private.enforce_sale_create_authorization()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+COMMENT ON FUNCTION private.enforce_sale_create_authorization() IS
+  'Enforces authenticated POS create permission and branch scope for every sales row insert, including SECURITY DEFINER checkout RPCs.';
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201050000_enforce_pos_sale_create_permission.sql
+
+
+
+-- =====================================================================
+-- SOURCE MIGRATION: 20261201060000_pos_purchase_idempotency.sql
+-- =====================================================================
+
+-- Database-backed idempotency for POS checkout and purchase creation.
+-- The wrapper functions serialize the same key, compare a canonical request
+-- hash, and return the original committed row on a retry.
+BEGIN;
+
+ALTER TABLE public.sales
+  ADD COLUMN IF NOT EXISTS idempotency_key uuid,
+  ADD COLUMN IF NOT EXISTS idempotency_hash text;
+
+ALTER TABLE public.purchases
+  ADD COLUMN IF NOT EXISTS idempotency_key uuid,
+  ADD COLUMN IF NOT EXISTS idempotency_hash text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS sales_tenant_cashier_idempotency_key_uidx
+  ON public.sales (tenant_id, cashier_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS purchases_tenant_user_idempotency_key_uidx
+  ON public.purchases (tenant_id, user_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+COMMENT ON COLUMN public.sales.idempotency_key IS
+  'Client-generated request key used to make POS checkout retries return the original sale.';
+COMMENT ON COLUMN public.sales.idempotency_hash IS
+  'Canonical SHA-256 request fingerprint used to reject accidental idempotency-key reuse with a different sale payload.';
+COMMENT ON COLUMN public.purchases.idempotency_key IS
+  'Client-generated request key used to make purchase creation retries return the original purchase.';
+COMMENT ON COLUMN public.purchases.idempotency_hash IS
+  'Canonical SHA-256 request fingerprint used to reject accidental idempotency-key reuse with a different purchase payload.';
+
+CREATE TABLE IF NOT EXISTS private.idempotency_write_contexts (
+  transaction_id bigint NOT NULL,
+  backend_pid integer NOT NULL,
+  actor_id uuid NOT NULL,
+  table_name text NOT NULL,
+  row_id uuid NOT NULL,
+  PRIMARY KEY (transaction_id, backend_pid, table_name, row_id)
+);
+REVOKE ALL ON TABLE private.idempotency_write_contexts FROM PUBLIC, anon, authenticated, service_role;
+COMMENT ON TABLE private.idempotency_write_contexts IS
+  'One-time transaction-local capabilities consumed by idempotency metadata triggers; no API role can read or write this table.';
+
+CREATE OR REPLACE FUNCTION private.guard_idempotency_metadata_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.idempotency_key IS NULL AND NEW.idempotency_hash IS NULL THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Authenticated clients cannot set idempotency metadata during insert'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NEW.idempotency_key IS NOT DISTINCT FROM OLD.idempotency_key
+     AND NEW.idempotency_hash IS NOT DISTINCT FROM OLD.idempotency_hash THEN
+    RETURN NEW;
+  END IF;
+  IF OLD.idempotency_key IS NOT NULL
+     OR NEW.idempotency_key IS NULL
+     OR NEW.idempotency_hash IS NULL THEN
+    RAISE EXCEPTION 'Idempotency metadata can only be initialized once'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM private.idempotency_write_contexts c
+    WHERE c.transaction_id = txid_current()
+      AND c.backend_pid = pg_backend_pid()
+      AND c.actor_id = auth.uid()
+      AND c.table_name = TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME
+      AND c.row_id = NEW.id
+  ) THEN
+    RAISE EXCEPTION 'Idempotency metadata can only be initialized by a trusted transaction wrapper'
+      USING ERRCODE = '42501';
+  END IF;
+  DELETE FROM private.idempotency_write_contexts c
+  WHERE c.transaction_id = txid_current()
+    AND c.backend_pid = pg_backend_pid()
+    AND c.actor_id = auth.uid()
+    AND c.table_name = TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME
+    AND c.row_id = NEW.id;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS trg_guard_sales_idempotency_insert ON public.sales;
+CREATE TRIGGER trg_guard_sales_idempotency_insert
+  BEFORE INSERT ON public.sales
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_purchases_idempotency_insert ON public.purchases;
+CREATE TRIGGER trg_guard_purchases_idempotency_insert
+  BEFORE INSERT ON public.purchases
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_sales_idempotency_metadata ON public.sales;
+CREATE TRIGGER trg_guard_sales_idempotency_metadata
+  BEFORE UPDATE OF idempotency_key, idempotency_hash ON public.sales
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_purchases_idempotency_metadata ON public.purchases;
+CREATE TRIGGER trg_guard_purchases_idempotency_metadata
+  BEFORE UPDATE OF idempotency_key, idempotency_hash ON public.purchases
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+REVOKE ALL ON FUNCTION private.guard_idempotency_metadata_update()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION private.pos_request_hash(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _cashier_id uuid,
+  _session_id uuid,
+  _discount numeric,
+  _customer_id uuid,
+  _paid_amount numeric,
+  _paid_method public.payment_method,
+  _items jsonb,
+  _order_type text,
+  _table_id uuid,
+  _delivery_customer_name text,
+  _delivery_customer_phone text,
+  _delivery_address text,
+  _delivery_fee numeric,
+  _promotion_id uuid
+)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog
+AS $function$
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
+    'tenant_id', _tenant_id,
+    'branch_id', _branch_id,
+    'cashier_id', _cashier_id,
+    'session_id', _session_id,
+    'discount', _discount,
+    'customer_id', _customer_id,
+    'paid_amount', _paid_amount,
+    'paid_method', _paid_method::text,
+    'items', _items,
+    'order_type', _order_type,
+    'table_id', _table_id,
+    'delivery_customer_name', _delivery_customer_name,
+    'delivery_customer_phone', _delivery_customer_phone,
+    'delivery_address', _delivery_address,
+    'delivery_fee', _delivery_fee,
+    'promotion_id', _promotion_id
+  )::text, 'UTF8'), 'sha256'), 'hex');
+$function$;
+
+CREATE OR REPLACE FUNCTION private.purchase_request_hash(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _user_id uuid,
+  _supplier_id uuid,
+  _reference text,
+  _notes text,
+  _items jsonb
+)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog
+AS $function$
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
+    'tenant_id', _tenant_id,
+    'branch_id', _branch_id,
+    'user_id', _user_id,
+    'supplier_id', _supplier_id,
+    'reference', _reference,
+    'notes', _notes,
+    'items', _items
+  )::text, 'UTF8'), 'sha256'), 'hex');
+$function$;
+
+REVOKE ALL ON FUNCTION private.pos_request_hash(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.purchase_request_hash(uuid,uuid,uuid,uuid,text,text,jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION private.create_pos_order_idempotent(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _cashier_id uuid,
+  _session_id uuid,
+  _discount numeric,
+  _customer_id uuid,
+  _paid_amount numeric,
+  _paid_method public.payment_method,
+  _items jsonb,
+  _order_type text,
+  _table_id uuid,
+  _delivery_customer_name text,
+  _delivery_customer_phone text,
+  _delivery_address text,
+  _delivery_fee numeric,
+  _idempotency_key uuid
+)
+RETURNS public.sales
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_request_hash text;
+  v_sale public.sales;
+BEGIN
+  IF v_actor_id IS NULL OR _cashier_id IS DISTINCT FROM v_actor_id THEN
+    RAISE EXCEPTION 'POS cashier must match the authenticated user'
+      USING ERRCODE = '42501';
+  END IF;
+  IF _idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'POS idempotency key is required' USING ERRCODE = '22023';
+  END IF;
+  IF NOT public.has_permission(v_actor_id, _tenant_id, 'pos.create_sale') THEN
+    RAISE EXCEPTION 'Missing pos.create_sale permission' USING ERRCODE = '42501';
+  END IF;
+  IF _branch_id IS NULL OR NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id) THEN
+    RAISE EXCEPTION 'POS branch is outside the authenticated user scope' USING ERRCODE = '42501';
+  END IF;
+
+  v_request_hash := private.pos_request_hash(
+    _tenant_id, _branch_id, _cashier_id, _session_id, _discount, _customer_id,
+    _paid_amount, _paid_method, _items, _order_type, _table_id,
+    _delivery_customer_name, _delivery_customer_phone, _delivery_address,
+    _delivery_fee, NULL
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':pos:' || _cashier_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT s.* INTO v_sale
+  FROM public.sales s
+  WHERE s.tenant_id = _tenant_id
+    AND s.cashier_id = _cashier_id
+    AND s.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_sale.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'POS idempotency key was already used with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_sale;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.branches b
+    WHERE b.id = _branch_id AND b.tenant_id = _tenant_id AND b.is_active = true
+  ) THEN
+    RAISE EXCEPTION 'POS branch does not exist or is inactive' USING ERRCODE = '23503';
+  END IF;
+
+  v_sale := private.create_pos_order(
+    _tenant_id, _branch_id, _cashier_id, _session_id, _discount, _customer_id,
+    _paid_amount, _paid_method, _items, _order_type, _table_id,
+    _delivery_customer_name, _delivery_customer_phone, _delivery_address, _delivery_fee
+  );
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.sales', v_sale.id);
+
+  UPDATE public.sales s
+  SET idempotency_key = _idempotency_key,
+      idempotency_hash = v_request_hash
+  WHERE s.id = v_sale.id
+    AND s.tenant_id = _tenant_id
+    AND s.cashier_id = _cashier_id
+  RETURNING s.* INTO v_sale;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist POS idempotency key' USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_sale;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.create_pos_order_with_promotion_idempotent(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _cashier_id uuid,
+  _session_id uuid,
+  _discount numeric,
+  _customer_id uuid,
+  _paid_amount numeric,
+  _paid_method public.payment_method,
+  _items jsonb,
+  _order_type text,
+  _table_id uuid,
+  _delivery_customer_name text,
+  _delivery_customer_phone text,
+  _delivery_address text,
+  _delivery_fee numeric,
+  _promotion_id uuid,
+  _idempotency_key uuid
+)
+RETURNS public.sales
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_request_hash text;
+  v_sale public.sales;
+BEGIN
+  IF v_actor_id IS NULL OR _cashier_id IS DISTINCT FROM v_actor_id THEN
+    RAISE EXCEPTION 'POS cashier must match the authenticated user'
+      USING ERRCODE = '42501';
+  END IF;
+  IF _idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'POS idempotency key is required' USING ERRCODE = '22023';
+  END IF;
+  IF NOT public.has_permission(v_actor_id, _tenant_id, 'pos.create_sale') THEN
+    RAISE EXCEPTION 'Missing pos.create_sale permission' USING ERRCODE = '42501';
+  END IF;
+  IF _branch_id IS NULL OR NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id) THEN
+    RAISE EXCEPTION 'POS branch is outside the authenticated user scope' USING ERRCODE = '42501';
+  END IF;
+
+  v_request_hash := private.pos_request_hash(
+    _tenant_id, _branch_id, _cashier_id, _session_id, _discount, _customer_id,
+    _paid_amount, _paid_method, _items, _order_type, _table_id,
+    _delivery_customer_name, _delivery_customer_phone, _delivery_address,
+    _delivery_fee, _promotion_id
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':pos:' || _cashier_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT s.* INTO v_sale
+  FROM public.sales s
+  WHERE s.tenant_id = _tenant_id
+    AND s.cashier_id = _cashier_id
+    AND s.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_sale.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'POS idempotency key was already used with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_sale;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.branches b
+    WHERE b.id = _branch_id AND b.tenant_id = _tenant_id AND b.is_active = true
+  ) THEN
+    RAISE EXCEPTION 'POS branch does not exist or is inactive' USING ERRCODE = '23503';
+  END IF;
+
+  v_sale := private.create_pos_order_with_promotion(
+    _tenant_id, _branch_id, _cashier_id, _session_id, _discount, _customer_id,
+    _paid_amount, _paid_method, _items, _order_type, _table_id,
+    _delivery_customer_name, _delivery_customer_phone, _delivery_address,
+    _delivery_fee, _promotion_id
+  );
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.sales', v_sale.id);
+
+  UPDATE public.sales s
+  SET idempotency_key = _idempotency_key,
+      idempotency_hash = v_request_hash
+  WHERE s.id = v_sale.id
+    AND s.tenant_id = _tenant_id
+    AND s.cashier_id = _cashier_id
+  RETURNING s.* INTO v_sale;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist POS idempotency key' USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_sale;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION private.create_purchase_with_items_idempotent(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _user_id uuid,
+  _supplier_id uuid,
+  _reference text,
+  _notes text,
+  _items jsonb,
+  _idempotency_key uuid
+)
+RETURNS public.purchases
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_request_hash text;
+  v_purchase public.purchases;
+BEGIN
+  IF v_actor_id IS NULL OR _user_id IS DISTINCT FROM v_actor_id THEN
+    RAISE EXCEPTION 'Purchase creator must match the authenticated user'
+      USING ERRCODE = '42501';
+  END IF;
+  IF _idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'Purchase idempotency key is required' USING ERRCODE = '22023';
+  END IF;
+  IF NOT (
+    public.has_permission(v_actor_id, _tenant_id, 'purchases.create')
+    OR public.has_permission(v_actor_id, _tenant_id, 'purchases.manage')
+  ) THEN
+    RAISE EXCEPTION 'Missing purchase create permission' USING ERRCODE = '42501';
+  END IF;
+
+  IF _branch_id IS NULL OR NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id) THEN
+    RAISE EXCEPTION 'Purchase branch is outside the authenticated user scope'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_request_hash := private.purchase_request_hash(
+    _tenant_id, _branch_id, _user_id, _supplier_id, _reference, _notes, _items
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':purchase:' || _user_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT p.* INTO v_purchase
+  FROM public.purchases p
+  WHERE p.tenant_id = _tenant_id
+    AND p.user_id = _user_id
+    AND p.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_purchase.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Purchase idempotency key was already used with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_purchase;
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM public.branches b
+    WHERE b.id = _branch_id AND b.tenant_id = _tenant_id AND b.is_active = true
+  ) THEN
+    RAISE EXCEPTION 'Purchase branch does not exist or is inactive'
+      USING ERRCODE = '23503';
+  END IF;
+
+  v_purchase := private.create_purchase_with_items(
+    _tenant_id, _branch_id, _user_id, _supplier_id, _reference, _notes, _items
+  );
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.purchases', v_purchase.id);
+
+  UPDATE public.purchases p
+  SET idempotency_key = _idempotency_key,
+      idempotency_hash = v_request_hash
+  WHERE p.id = v_purchase.id
+    AND p.tenant_id = _tenant_id
+    AND p.user_id = _user_id
+  RETURNING p.* INTO v_purchase;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist purchase idempotency key' USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_purchase;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION private.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION private.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)
+  TO authenticated;
+
+
+-- Public PostgREST entry points are SECURITY INVOKER only. The actual
+-- privileged work stays in the non-exposed private schema, where each
+-- SECURITY DEFINER function validates auth.uid() and the operation scope.
+CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent(
+  _tenant_id uuid, _branch_id uuid, _cashier_id uuid, _session_id uuid,
+  _discount numeric, _customer_id uuid, _paid_amount numeric,
+  _paid_method public.payment_method, _items jsonb, _order_type text,
+  _table_id uuid, _delivery_customer_name text, _delivery_customer_phone text,
+  _delivery_address text, _delivery_fee numeric, _idempotency_key uuid
+)
+RETURNS public.sales
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_pos_order_idempotent(
+    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16
+  );
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent(
+  _tenant_id uuid, _branch_id uuid, _cashier_id uuid, _session_id uuid,
+  _discount numeric, _customer_id uuid, _paid_amount numeric,
+  _paid_method public.payment_method, _items jsonb, _order_type text,
+  _table_id uuid, _delivery_customer_name text, _delivery_customer_phone text,
+  _delivery_address text, _delivery_fee numeric, _promotion_id uuid,
+  _idempotency_key uuid
+)
+RETURNS public.sales
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_pos_order_with_promotion_idempotent(
+    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17
+  );
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent(
+  _tenant_id uuid, _branch_id uuid, _user_id uuid, _supplier_id uuid,
+  _reference text, _notes text, _items jsonb, _idempotency_key uuid
+)
+RETURNS public.purchases
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_purchase_with_items_idempotent(
+    $1,$2,$3,$4,$5,$6,$7,$8
+  );
+$function$;
+
+
+
+REVOKE ALL ON FUNCTION public.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION public.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION public.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)
+  TO authenticated;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201060000_pos_purchase_idempotency.sql
+
+
 -- SOURCE MIGRATION: 20261201070000_allow_tenant_owner_branch_creation.sql
+-- =====================================================================
 
 -- Tenant-wide owners can create or move a branch into any company in their tenant.
 -- Company-scoped owners/managers remain restricted to their assigned company.
@@ -20191,4 +21409,1737 @@ $$;
 
 commit;
 
+
 -- END MIGRATION: 20261201070000_allow_tenant_owner_branch_creation.sql
+
+-- =====================================================================
+-- SOURCE MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
+-- =====================================================================
+
+-- Preserve payroll calculation snapshots when a run is rejected.
+-- Compensation source rows are released for a corrected rerun, but historical
+-- payroll_items and the rejected run's totals/details remain immutable evidence.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.reject_payroll_run(
+  _run_id uuid,
+  _tenant_id uuid,
+  _reason text,
+  _actor_id uuid
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $function$
+DECLARE
+  locked_run public.payroll_runs%ROWTYPE;
+BEGIN
+  IF _reason IS NULL OR length(btrim(_reason)) = 0 OR length(_reason) > 500 THEN
+    RAISE EXCEPTION 'A rejection reason between 1 and 500 characters is required'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF _actor_id IS NULL THEN
+    RAISE EXCEPTION 'A rejection actor is required' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT *
+    INTO locked_run
+    FROM public.payroll_runs
+   WHERE id = _run_id
+     AND tenant_id = _tenant_id
+   FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payroll run not found in the requested tenant'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  IF locked_run.status NOT IN ('draft', 'approved') THEN
+    RAISE EXCEPTION 'Only draft or approved payroll runs can be rejected'
+      USING ERRCODE = '55000';
+  END IF;
+
+  -- Backfill historical items created before the JSON detail columns
+  -- existed. This preserves the exact bonus/deduction evidence before the
+  -- source rows are released for a corrected payroll run.
+  UPDATE public.payroll_items pi
+     SET bonus_details = COALESCE((
+           SELECT jsonb_agg(jsonb_build_object(
+             'id', b.id,
+             'amount', b.amount,
+             'reason', b.reason,
+             'type', b.bonus_type,
+             'applied_date', b.applied_date
+           ) ORDER BY b.id)
+           FROM public.bonuses b
+           WHERE b.payroll_item_id = pi.id
+             AND b.tenant_id = _tenant_id
+         ), '[]'::jsonb),
+         deduction_details = COALESCE((
+           SELECT jsonb_agg(jsonb_build_object(
+             'id', d.id,
+             'amount', d.amount,
+             'reason', d.reason,
+             'type', d.deduction_type,
+             'applied_date', d.applied_date
+           ) ORDER BY d.id)
+           FROM public.deductions d
+           WHERE d.payroll_item_id = pi.id
+             AND d.tenant_id = _tenant_id
+         ), '[]'::jsonb)
+   WHERE pi.payroll_run_id = _run_id
+     AND pi.tenant_id = _tenant_id;
+
+  -- Release the source adjustments for a corrected run. The original
+  -- amounts/reasons/types/dates are now retained on the historical item.
+  UPDATE public.bonuses
+     SET payroll_item_id = NULL
+   WHERE tenant_id = _tenant_id
+     AND payroll_item_id IN (
+       SELECT id
+       FROM public.payroll_items
+       WHERE payroll_run_id = _run_id
+         AND tenant_id = _tenant_id
+     );
+
+  UPDATE public.deductions
+     SET payroll_item_id = NULL
+   WHERE tenant_id = _tenant_id
+     AND payroll_item_id IN (
+       SELECT id
+       FROM public.payroll_items
+       WHERE payroll_run_id = _run_id
+         AND tenant_id = _tenant_id
+     );
+
+  -- Intentionally do not delete payroll_items or zero the run totals:
+  -- rejected calculations remain available for audit and reconciliation.
+  UPDATE public.payroll_runs
+     SET status = 'rejected',
+         rejection_reason = _reason,
+         rejected_by = _actor_id,
+         rejected_at = now(),
+         updated_at = now()
+   WHERE id = _run_id
+     AND tenant_id = _tenant_id;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) FROM anon;
+REVOKE ALL ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) FROM authenticated;
+GRANT EXECUTE ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) TO service_role;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
+
+
+
+-- =====================================================================
+-- SOURCE MIGRATION: 20261201090000_idempotent_refunds_and_purchase_returns.sql
+-- =====================================================================
+
+-- Idempotent refund and supplier-return requests. A lost network response
+-- must never turn a retry into a second refund or a second stock deduction.
+BEGIN;
+
+ALTER TABLE public.sale_refunds
+  ADD COLUMN IF NOT EXISTS idempotency_key uuid,
+  ADD COLUMN IF NOT EXISTS idempotency_hash text;
+
+ALTER TABLE public.purchase_returns
+  ADD COLUMN IF NOT EXISTS idempotency_key uuid,
+  ADD COLUMN IF NOT EXISTS idempotency_hash text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS sale_refunds_tenant_actor_idempotency_key_uidx
+  ON public.sale_refunds (tenant_id, processed_by, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS purchase_returns_tenant_actor_idempotency_key_uidx
+  ON public.purchase_returns (tenant_id, processed_by, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+DROP TRIGGER IF EXISTS trg_guard_sale_refunds_idempotency_insert ON public.sale_refunds;
+CREATE TRIGGER trg_guard_sale_refunds_idempotency_insert
+  BEFORE INSERT ON public.sale_refunds
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_purchase_returns_idempotency_insert ON public.purchase_returns;
+CREATE TRIGGER trg_guard_purchase_returns_idempotency_insert
+  BEFORE INSERT ON public.purchase_returns
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_sale_refunds_idempotency_metadata ON public.sale_refunds;
+CREATE TRIGGER trg_guard_sale_refunds_idempotency_metadata
+  BEFORE UPDATE OF idempotency_key, idempotency_hash ON public.sale_refunds
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_purchase_returns_idempotency_metadata ON public.purchase_returns;
+CREATE TRIGGER trg_guard_purchase_returns_idempotency_metadata
+  BEFORE UPDATE OF idempotency_key, idempotency_hash ON public.purchase_returns
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+COMMENT ON COLUMN public.sale_refunds.idempotency_key IS
+  'Client request key preventing a retry from creating a duplicate refund or restock.';
+COMMENT ON COLUMN public.sale_refunds.idempotency_hash IS
+  'Canonical SHA-256 request fingerprint for safe refund retries.';
+COMMENT ON COLUMN public.purchase_returns.idempotency_key IS
+  'Client request key preventing a retry from creating a duplicate supplier return or stock deduction.';
+COMMENT ON COLUMN public.purchase_returns.idempotency_hash IS
+  'Canonical SHA-256 request fingerprint for safe supplier-return retries.';
+
+CREATE OR REPLACE FUNCTION private.sale_refund_request_hash(
+  _tenant_id uuid,
+  _sale_id uuid,
+  _reason text,
+  _refund_method public.payment_method,
+  _items jsonb
+)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog
+AS $function$
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
+    'tenant_id', _tenant_id,
+    'sale_id', _sale_id,
+    'reason', _reason,
+    'refund_method', _refund_method::text,
+    'items', _items
+  )::text, 'UTF8'), 'sha256'), 'hex');
+$function$;
+
+CREATE OR REPLACE FUNCTION private.purchase_return_request_hash(
+  _tenant_id uuid,
+  _purchase_id uuid,
+  _reason text,
+  _items jsonb
+)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog
+AS $function$
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
+    'tenant_id', _tenant_id,
+    'purchase_id', _purchase_id,
+    'reason', _reason,
+    'items', _items
+  )::text, 'UTF8'), 'sha256'), 'hex');
+$function$;
+
+REVOKE ALL ON FUNCTION private.sale_refund_request_hash(uuid,uuid,text,public.payment_method,jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.purchase_return_request_hash(uuid,uuid,text,jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.create_sale_refund_idempotent(
+  _tenant_id uuid,
+  _sale_id uuid,
+  _reason text,
+  _refund_method public.payment_method,
+  _items jsonb,
+  _idempotency_key uuid
+)
+RETURNS public.sale_refunds
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_branch_id uuid;
+  v_request_hash text;
+  v_refund public.sale_refunds;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required to issue a refund'
+      USING ERRCODE = '28000';
+  END IF;
+  IF _idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'Refund idempotency key is required'
+      USING ERRCODE = '22023';
+  END IF;
+  IF NOT public.has_permission(v_actor_id, _tenant_id, 'sales.refund') THEN
+    RAISE EXCEPTION 'Missing sales.refund permission'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT s.branch_id INTO v_branch_id
+  FROM public.sales s
+  WHERE s.id = _sale_id AND s.tenant_id = _tenant_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Sale not found in this tenant' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT private.can_access_branch(v_actor_id, _tenant_id, v_branch_id) THEN
+    RAISE EXCEPTION 'You cannot refund sales in this branch' USING ERRCODE = '42501';
+  END IF;
+
+  v_request_hash := private.sale_refund_request_hash(
+    _tenant_id, _sale_id, btrim(_reason), _refund_method, _items
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':sale-refund:' || v_actor_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT r.* INTO v_refund
+  FROM public.sale_refunds r
+  WHERE r.tenant_id = _tenant_id
+    AND r.processed_by = v_actor_id
+    AND r.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_refund.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Refund idempotency key was already used with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_refund;
+  END IF;
+
+  v_refund := private.create_sale_refund(
+    _tenant_id, _sale_id, _reason, _refund_method, _items
+  );
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.sale_refunds', v_refund.id);
+  UPDATE public.sale_refunds r
+     SET idempotency_key = _idempotency_key,
+         idempotency_hash = v_request_hash
+   WHERE r.id = v_refund.id
+     AND r.tenant_id = _tenant_id
+     AND r.processed_by = v_actor_id
+  RETURNING r.* INTO v_refund;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist refund idempotency key'
+      USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_refund;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_purchase_return_idempotent(
+  _tenant_id uuid,
+  _purchase_id uuid,
+  _reason text,
+  _items jsonb,
+  _idempotency_key uuid
+)
+RETURNS public.purchase_returns
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_branch_id uuid;
+  v_request_hash text;
+  v_return public.purchase_returns;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required to return a purchase'
+      USING ERRCODE = '28000';
+  END IF;
+  IF _idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'Purchase-return idempotency key is required'
+      USING ERRCODE = '22023';
+  END IF;
+  IF NOT (
+    public.has_permission(v_actor_id, _tenant_id, 'purchases.returns.create')
+    OR public.has_permission(v_actor_id, _tenant_id, 'purchases.manage')
+  ) THEN
+    RAISE EXCEPTION 'Missing purchase-return permission'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT p.branch_id INTO v_branch_id
+  FROM public.purchases p
+  WHERE p.id = _purchase_id AND p.tenant_id = _tenant_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Purchase not found in this tenant' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT private.can_access_branch(v_actor_id, _tenant_id, v_branch_id) THEN
+    RAISE EXCEPTION 'You cannot return purchases from this branch'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_request_hash := private.purchase_return_request_hash(
+    _tenant_id, _purchase_id, btrim(_reason), _items
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':purchase-return:' || v_actor_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT r.* INTO v_return
+  FROM public.purchase_returns r
+  WHERE r.tenant_id = _tenant_id
+    AND r.processed_by = v_actor_id
+    AND r.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_return.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Purchase-return idempotency key was already used with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_return;
+  END IF;
+
+  v_return := private.create_purchase_return(
+    _tenant_id, _purchase_id, _reason, _items
+  );
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.purchase_returns', v_return.id);
+  UPDATE public.purchase_returns r
+     SET idempotency_key = _idempotency_key,
+         idempotency_hash = v_request_hash
+   WHERE r.id = v_return.id
+     AND r.tenant_id = _tenant_id
+     AND r.processed_by = v_actor_id
+  RETURNING r.* INTO v_return;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist purchase-return idempotency key'
+      USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_return;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid)
+  TO authenticated;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201090000_idempotent_refunds_and_purchase_returns.sql
+
+
+
+-- =====================================================================
+-- SOURCE MIGRATION: 20261201100000_idempotent_expense_creation.sql
+-- =====================================================================
+
+-- Prevent a lost response from creating duplicate expense records.
+BEGIN;
+
+ALTER TABLE public.expenses
+  ADD COLUMN IF NOT EXISTS idempotency_key uuid,
+  ADD COLUMN IF NOT EXISTS idempotency_hash text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS expenses_tenant_user_idempotency_key_uidx
+  ON public.expenses (tenant_id, user_id, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+DROP TRIGGER IF EXISTS trg_guard_expenses_idempotency_insert ON public.expenses;
+CREATE TRIGGER trg_guard_expenses_idempotency_insert
+  BEFORE INSERT ON public.expenses
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_expenses_idempotency_metadata ON public.expenses;
+CREATE TRIGGER trg_guard_expenses_idempotency_metadata
+  BEFORE UPDATE OF idempotency_key, idempotency_hash ON public.expenses
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+COMMENT ON COLUMN public.expenses.idempotency_key IS
+  'Client request key preventing duplicate expense entries after a lost response.';
+COMMENT ON COLUMN public.expenses.idempotency_hash IS
+  'Canonical request fingerprint used to validate expense retries.';
+
+CREATE OR REPLACE FUNCTION private.require_expense_idempotency()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM private.idempotency_write_contexts c
+    WHERE c.transaction_id = txid_current()
+      AND c.backend_pid = pg_backend_pid()
+      AND c.actor_id = auth.uid()
+      AND c.table_name = 'public.expenses.insert'
+      AND c.row_id = NEW.id
+  ) THEN
+    RAISE EXCEPTION 'Expenses must be created through the idempotent expense RPC'
+      USING ERRCODE = '42501';
+  END IF;
+  DELETE FROM private.idempotency_write_contexts c
+  WHERE c.transaction_id = txid_current()
+    AND c.backend_pid = pg_backend_pid()
+    AND c.actor_id = auth.uid()
+    AND c.table_name = 'public.expenses.insert'
+    AND c.row_id = NEW.id;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.require_expense_idempotency()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS trg_require_expense_idempotency ON public.expenses;
+CREATE TRIGGER trg_require_expense_idempotency
+  BEFORE INSERT ON public.expenses
+  FOR EACH ROW EXECUTE FUNCTION private.require_expense_idempotency();
+
+CREATE OR REPLACE FUNCTION private.expense_request_hash(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _user_id uuid,
+  _amount numeric,
+  _category_id uuid,
+  _description text,
+  _paid_at date
+)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog
+AS $function$
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
+    'tenant_id', _tenant_id,
+    'branch_id', _branch_id,
+    'user_id', _user_id,
+    'amount', _amount,
+    'category_id', _category_id,
+    'description', _description,
+    'paid_at', _paid_at
+  )::text, 'UTF8'), 'sha256'), 'hex');
+$function$;
+
+REVOKE ALL ON FUNCTION private.expense_request_hash(uuid,uuid,uuid,numeric,uuid,text,date)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.create_expense_idempotent(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _user_id uuid,
+  _amount numeric,
+  _category_id uuid,
+  _description text,
+  _paid_at date,
+  _idempotency_key uuid
+)
+RETURNS public.expenses
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_request_hash text;
+  v_expense_id uuid := gen_random_uuid();
+  v_expense public.expenses;
+BEGIN
+  IF v_actor_id IS NULL OR _user_id IS DISTINCT FROM v_actor_id THEN
+    RAISE EXCEPTION 'Expense creator must match the authenticated user'
+      USING ERRCODE = '42501';
+  END IF;
+  IF _idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'Expense idempotency key is required'
+      USING ERRCODE = '22023';
+  END IF;
+  IF _tenant_id IS NULL OR _amount IS NULL
+     OR _amount <= 0 OR _amount::text IN ('NaN', 'Infinity', '-Infinity')
+     OR _paid_at IS NULL THEN
+    RAISE EXCEPTION 'Invalid expense amount or date'
+      USING ERRCODE = '22023';
+  END IF;
+  IF NOT (
+    public.has_permission(v_actor_id, _tenant_id, 'expenses.create')
+    OR public.has_permission(v_actor_id, _tenant_id, 'expenses.manage')
+  ) THEN
+    RAISE EXCEPTION 'Missing expense create permission'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF _branch_id IS NOT NULL THEN
+    IF NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id)
+       OR NOT EXISTS (
+         SELECT 1 FROM public.branches b
+         WHERE b.id = _branch_id AND b.tenant_id = _tenant_id
+       ) THEN
+      RAISE EXCEPTION 'Expense branch is outside the authenticated user scope'
+        USING ERRCODE = '42501';
+    END IF;
+  ELSIF NOT private.can_manage_expenses(v_actor_id, _tenant_id)
+     OR NOT private.can_access_creator_company(_tenant_id, v_actor_id) THEN
+    RAISE EXCEPTION 'Company-wide expense is outside the authenticated user scope'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF _category_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.expense_categories ec
+    WHERE ec.id = _category_id AND ec.tenant_id = _tenant_id
+  ) THEN
+    RAISE EXCEPTION 'Expense category does not belong to this tenant'
+      USING ERRCODE = '23503';
+  END IF;
+
+  v_request_hash := private.expense_request_hash(
+    _tenant_id, _branch_id, _user_id, _amount, _category_id, _description, _paid_at
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':expense:' || _user_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT e.* INTO v_expense
+  FROM public.expenses e
+  WHERE e.tenant_id = _tenant_id
+    AND e.user_id = _user_id
+    AND e.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_expense.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Expense idempotency key was already used with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_expense;
+  END IF;
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.expenses.insert', v_expense_id);
+
+  INSERT INTO public.expenses (
+    id, tenant_id, branch_id, user_id, amount, category_id, description, paid_at
+  ) VALUES (
+    v_expense_id, _tenant_id, _branch_id, _user_id, _amount, _category_id, NULLIF(btrim(_description), ''), _paid_at
+  )
+  RETURNING * INTO v_expense;
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.expenses', v_expense.id);
+
+  UPDATE public.expenses e
+     SET idempotency_key = _idempotency_key,
+         idempotency_hash = v_request_hash
+   WHERE e.id = v_expense.id
+     AND e.tenant_id = _tenant_id
+     AND e.user_id = _user_id
+  RETURNING e.* INTO v_expense;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist expense idempotency key'
+      USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_expense;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)
+  TO authenticated;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201100000_idempotent_expense_creation.sql
+
+
+
+
+
+
+-- =====================================================================
+
+
+
+
+-- =====================================================================
+-- SOURCE MIGRATION: 20261201110000_customer_payment_idempotency_fingerprint.sql
+-- =====================================================================
+
+-- Make customer collection retries idempotent by request payload, not only key.
+-- Serialize same-key requests before reading the prior result or invoice balance.
+BEGIN;
+
+ALTER TABLE public.customer_payments
+  ADD COLUMN IF NOT EXISTS idempotency_hash text;
+
+CREATE OR REPLACE FUNCTION private.customer_payment_request_hash(
+  _tenant_id uuid,
+  _sale_id uuid,
+  _actor_id uuid,
+  _amount numeric,
+  _method public.payment_method,
+  _cash_session_id uuid,
+  _reference text,
+  _notes text
+)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog
+AS $function$
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
+    'tenant_id', _tenant_id,
+    'sale_id', _sale_id,
+    'actor_id', _actor_id,
+    'amount', _amount,
+    'method', _method::text,
+    'cash_session_id', _cash_session_id,
+    'reference', NULLIF(pg_catalog.btrim(_reference), ''),
+    'notes', NULLIF(pg_catalog.btrim(_notes), '')
+  )::text, 'UTF8'), 'sha256'), 'hex');
+$function$;
+
+REVOKE ALL ON FUNCTION private.customer_payment_request_hash(uuid,uuid,uuid,numeric,public.payment_method,uuid,text,text)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+-- Backfill fingerprints for payments created by the previous key-only RPC.
+UPDATE public.customer_payments cp
+SET idempotency_hash = private.customer_payment_request_hash(
+  cp.tenant_id, cp.sale_id, cp.created_by, cp.amount, cp.method,
+  cp.cash_session_id, cp.reference, cp.notes
+)
+WHERE cp.idempotency_hash IS NULL;
+
+ALTER TABLE public.customer_payments
+  ALTER COLUMN idempotency_hash SET NOT NULL;
+
+CREATE OR REPLACE FUNCTION private.record_customer_payment(
+  _tenant_id uuid,
+  _sale_id uuid,
+  _amount numeric,
+  _method public.payment_method,
+  _cash_session_id uuid,
+  _reference text,
+  _notes text,
+  _idempotency_key uuid
+)
+RETURNS public.customer_payments
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_sale public.sales%ROWTYPE;
+  v_customer public.customers%ROWTYPE;
+  v_existing public.customer_payments%ROWTYPE;
+  v_paid numeric(14,2);
+  v_due numeric(14,2);
+  v_session public.cash_sessions%ROWTYPE;
+  v_result public.customer_payments%ROWTYPE;
+  v_request_hash text;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+  IF _tenant_id IS NULL OR _sale_id IS NULL
+     OR _amount IS NULL OR _amount <= 0
+     OR _amount::text IN ('NaN', 'Infinity', '-Infinity')
+     OR _idempotency_key IS NULL OR _method IS NULL
+     OR _method NOT IN ('cash','card','transfer') THEN
+    RAISE EXCEPTION 'Invalid customer payment data' USING ERRCODE = '22023';
+  END IF;
+  IF NOT public.has_permission(v_actor_id, _tenant_id, 'customers.manage') THEN
+    RAISE EXCEPTION 'Permission denied: customers.manage' USING ERRCODE = '42501';
+  END IF;
+
+  v_request_hash := private.customer_payment_request_hash(
+    _tenant_id, _sale_id, v_actor_id, _amount, _method,
+    _cash_session_id, _reference, _notes
+  );
+
+  -- A same-key retry must wait for the first transaction to commit before
+  -- looking up its result. Locking only the sale row is insufficient because
+  -- two concurrent partial payments can both pass the balance check.
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':customer-payment:' || _idempotency_key::text, 0
+  ));
+
+  SELECT * INTO v_existing
+  FROM public.customer_payments
+  WHERE tenant_id = _tenant_id
+    AND idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_existing.created_by IS DISTINCT FROM v_actor_id
+       OR v_existing.sale_id IS DISTINCT FROM _sale_id
+       OR NOT private.can_access_branch(v_actor_id, _tenant_id, v_existing.branch_id) THEN
+      RAISE EXCEPTION 'Idempotency key is already used by another payment context'
+        USING ERRCODE = '42501';
+    END IF;
+    IF v_existing.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Customer payment idempotency key was reused with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_existing;
+  END IF;
+
+  SELECT * INTO v_sale
+  FROM public.sales
+  WHERE id = _sale_id AND tenant_id = _tenant_id
+  FOR UPDATE;
+  IF NOT FOUND OR v_sale.customer_id IS NULL OR v_sale.status <> 'completed' THEN
+    RAISE EXCEPTION 'Customer invoice not found or not collectible'
+      USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT private.can_access_branch(v_actor_id, _tenant_id, v_sale.branch_id) THEN
+    RAISE EXCEPTION 'Branch access denied' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_customer
+  FROM public.customers
+  WHERE id = v_sale.customer_id AND tenant_id = _tenant_id
+  FOR UPDATE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Customer not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT COALESCE(sum(p.amount), 0) INTO v_paid
+  FROM public.payments p
+  WHERE p.sale_id = _sale_id AND p.tenant_id = _tenant_id;
+
+  SELECT v_paid + COALESCE(sum(cp.amount), 0) INTO v_paid
+  FROM public.customer_payments cp
+  WHERE cp.sale_id = _sale_id AND cp.tenant_id = _tenant_id;
+
+  SELECT COALESCE(sum(r.total), 0) INTO v_due
+  FROM public.sale_refunds r
+  WHERE r.sale_id = _sale_id AND r.tenant_id = _tenant_id;
+
+  v_due := greatest(round(v_sale.total - v_paid - v_due, 2), 0);
+  IF _amount > v_due THEN
+    RAISE EXCEPTION 'Payment exceeds outstanding invoice balance'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF _method = 'cash' THEN
+    IF _cash_session_id IS NULL THEN
+      RAISE EXCEPTION 'Cash collection requires an open cashier session'
+        USING ERRCODE = '22023';
+    END IF;
+    SELECT * INTO v_session
+    FROM public.cash_sessions
+    WHERE id = _cash_session_id
+      AND tenant_id = _tenant_id
+      AND branch_id = v_sale.branch_id
+    FOR UPDATE;
+    IF NOT FOUND OR v_session.status <> 'open' THEN
+      RAISE EXCEPTION 'Cash session is not open for this branch'
+        USING ERRCODE = '55000';
+    END IF;
+    IF v_session.cashier_id <> v_actor_id
+       AND NOT private.is_tenant_admin(v_actor_id, _tenant_id)
+       AND NOT public.is_super_owner(v_actor_id) THEN
+      RAISE EXCEPTION 'Cannot use another cashier session'
+        USING ERRCODE = '42501';
+    END IF;
+  ELSIF _cash_session_id IS NOT NULL THEN
+    RAISE EXCEPTION 'Only cash collections can use a cash session'
+      USING ERRCODE = '22023';
+  END IF;
+
+  INSERT INTO public.customer_payments(
+    tenant_id, branch_id, customer_id, sale_id, amount, method,
+    cash_session_id, reference, notes, idempotency_key, idempotency_hash, created_by
+  ) VALUES (
+    _tenant_id, v_sale.branch_id, v_sale.customer_id, _sale_id, _amount, _method,
+    _cash_session_id, NULLIF(pg_catalog.btrim(_reference), ''),
+    NULLIF(pg_catalog.btrim(_notes), ''), _idempotency_key, v_request_hash, v_actor_id
+  )
+  RETURNING * INTO v_result;
+
+  RETURN v_result;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.record_customer_payment(uuid,uuid,numeric,public.payment_method,uuid,text,text,uuid)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.record_customer_payment(uuid,uuid,numeric,public.payment_method,uuid,text,text,uuid)
+  TO authenticated, service_role;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201110000_customer_payment_idempotency_fingerprint.sql
+
+
+
+-- =====================================================================
+
+
+
+
+
+
+
+-- =====================================================================
+
+
+
+-- SOURCE MIGRATION: 20261201120000_harden_branch_access_tenant_scope.sql
+-- =====================================================================
+
+-- A tenant-wide owner and Super Owner may access only branch rows
+-- that actually belong to the requested tenant. Preserve the existing
+-- branchless-record semantics for those two tenant-wide roles.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION private.can_access_branch(
+  _user_id uuid,
+  _tenant_id uuid,
+  _branch_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, pg_temp
+AS $function$
+  SELECT _user_id = (SELECT auth.uid())
+    AND (
+      (
+        _branch_id IS NULL
+        AND (
+          EXISTS (
+            SELECT 1 FROM public.super_owners so
+            WHERE so.user_id = _user_id
+          )
+          OR EXISTS (
+            SELECT 1 FROM public.user_roles tenant_owner
+            WHERE tenant_owner.user_id = _user_id
+              AND tenant_owner.tenant_id = _tenant_id
+              AND tenant_owner.role = 'owner'
+              AND tenant_owner.company_id IS NULL
+              AND tenant_owner.branch_id IS NULL
+          )
+        )
+      )
+      OR (
+        _branch_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1
+          FROM public.branches b
+          WHERE b.id = _branch_id
+            AND b.tenant_id = _tenant_id
+            AND (
+              EXISTS (
+                SELECT 1 FROM public.super_owners so
+                WHERE so.user_id = _user_id
+              )
+              OR EXISTS (
+                SELECT 1 FROM public.user_roles tenant_owner
+                WHERE tenant_owner.user_id = _user_id
+                  AND tenant_owner.tenant_id = _tenant_id
+                  AND tenant_owner.role = 'owner'
+                  AND tenant_owner.company_id IS NULL
+                  AND tenant_owner.branch_id IS NULL
+              )
+              OR EXISTS (
+                SELECT 1
+                FROM public.user_roles ur
+                WHERE ur.user_id = _user_id
+                  AND ur.tenant_id = _tenant_id
+                  AND (
+                    (
+                      ur.role IN ('owner', 'manager', 'accountant')
+                      AND ur.branch_id IS NULL
+                      AND (
+                        (ur.company_id IS NOT NULL AND b.company_id = ur.company_id)
+                        OR (ur.company_id IS NULL AND b.company_id IS NULL)
+                      )
+                    )
+                    OR (
+                      ur.branch_id = _branch_id
+                      AND (ur.company_id IS NULL OR b.company_id = ur.company_id)
+                    )
+                  )
+              )
+            )
+        )
+      )
+    );
+$function$;
+
+COMMENT ON FUNCTION private.can_access_branch(uuid, uuid, uuid) IS
+  'Validates the branch belongs to the requested tenant before granting Super Owner, tenant-owner, company, or branch-scoped access; null branch remains tenant-wide only for Super Owners and tenant owners.';
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201120000_harden_branch_access_tenant_scope.sql
+
+
+-- SOURCE MIGRATION: 20261201130000_idempotent_supplier_payments.sql
+-- =====================================================================
+
+-- Idempotent supplier-payment ledger writes; a retry must not duplicate a
+-- payable settlement or its audit entry after a lost network response.
+BEGIN;
+
+ALTER TABLE public.supplier_payments
+  ADD COLUMN IF NOT EXISTS idempotency_key uuid,
+  ADD COLUMN IF NOT EXISTS idempotency_hash text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS supplier_payments_tenant_actor_idempotency_key_uidx
+  ON public.supplier_payments (tenant_id, created_by, idempotency_key)
+  WHERE idempotency_key IS NOT NULL;
+
+DROP TRIGGER IF EXISTS trg_guard_supplier_payments_idempotency_insert ON public.supplier_payments;
+CREATE TRIGGER trg_guard_supplier_payments_idempotency_insert
+  BEFORE INSERT ON public.supplier_payments
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+DROP TRIGGER IF EXISTS trg_guard_supplier_payments_idempotency_metadata ON public.supplier_payments;
+CREATE TRIGGER trg_guard_supplier_payments_idempotency_metadata
+  BEFORE UPDATE OF idempotency_key, idempotency_hash ON public.supplier_payments
+  FOR EACH ROW EXECUTE FUNCTION private.guard_idempotency_metadata_update();
+
+COMMENT ON COLUMN public.supplier_payments.idempotency_key IS
+  'Client request key preventing duplicate supplier payments after a lost response.';
+COMMENT ON COLUMN public.supplier_payments.idempotency_hash IS
+  'SHA-256 request fingerprint for safe supplier-payment retries.';
+
+CREATE OR REPLACE FUNCTION private.supplier_payment_request_hash(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _supplier_id uuid,
+  _actor_id uuid,
+  _amount numeric,
+  _payment_method text,
+  _cash_session_id uuid,
+  _reference text,
+  _notes text
+)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+SET search_path = pg_catalog
+AS $function$
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
+    'tenant_id', _tenant_id,
+    'branch_id', _branch_id,
+    'supplier_id', _supplier_id,
+    'actor_id', _actor_id,
+    'amount', _amount,
+    'payment_method', _payment_method,
+    'cash_session_id', _cash_session_id,
+    'reference', NULLIF(pg_catalog.btrim(_reference), ''),
+    'notes', NULLIF(pg_catalog.btrim(_notes), '')
+  )::text, 'UTF8'), 'sha256'), 'hex');
+$function$;
+
+REVOKE ALL ON FUNCTION private.supplier_payment_request_hash(uuid,uuid,uuid,uuid,numeric,text,uuid,text,text)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.create_supplier_payment_idempotent(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _supplier_id uuid,
+  _amount numeric,
+  _payment_method text,
+  _cash_session_id uuid,
+  _reference text,
+  _notes text,
+  _idempotency_key uuid
+)
+RETURNS public.supplier_payments
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_request_hash text;
+  v_payment public.supplier_payments;
+  v_supplier public.suppliers%ROWTYPE;
+  v_session public.cash_sessions%ROWTYPE;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000';
+  END IF;
+  IF _idempotency_key IS NULL OR _tenant_id IS NULL OR _branch_id IS NULL
+     OR _supplier_id IS NULL OR _amount IS NULL
+     OR _amount <= 0 OR _amount::text IN ('NaN', 'Infinity', '-Infinity')
+     OR _payment_method IS NULL
+     OR _payment_method NOT IN ('cash', 'card', 'transfer', 'cheque', 'other')
+     OR (_payment_method = 'cash' AND _cash_session_id IS NULL)
+     OR (_payment_method <> 'cash' AND _cash_session_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'Invalid supplier payment details'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT (
+    public.is_super_owner(v_actor_id)
+    OR public.has_permission(v_actor_id, _tenant_id, 'suppliers.manage')
+  ) THEN
+    RAISE EXCEPTION 'Missing suppliers.manage permission'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id) THEN
+    RAISE EXCEPTION 'Supplier payment branch is outside the authenticated user scope'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.branches b
+    WHERE b.id = _branch_id AND b.tenant_id = _tenant_id
+  ) THEN
+    RAISE EXCEPTION 'Supplier payment branch does not belong to this tenant'
+      USING ERRCODE = '23503';
+  END IF;
+  v_request_hash := private.supplier_payment_request_hash(
+    _tenant_id, _branch_id, _supplier_id, v_actor_id, _amount,
+    _payment_method, _cash_session_id, _reference, _notes
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':supplier-payment:' || v_actor_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT p.* INTO v_payment
+  FROM public.supplier_payments p
+  WHERE p.tenant_id = _tenant_id
+    AND p.created_by = v_actor_id
+    AND p.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_payment.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Supplier payment idempotency key was reused with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_payment;
+  END IF;
+
+  SELECT * INTO v_supplier
+  FROM public.suppliers s
+  WHERE s.id = _supplier_id AND s.tenant_id = _tenant_id
+  FOR UPDATE;
+  IF NOT FOUND OR NOT v_supplier.is_active THEN
+    RAISE EXCEPTION 'Supplier is missing or inactive'
+      USING ERRCODE = '23503';
+  END IF;
+
+  IF _payment_method = 'cash' THEN
+    SELECT * INTO v_session
+    FROM public.cash_sessions cs
+    WHERE cs.id = _cash_session_id
+      AND cs.tenant_id = _tenant_id
+      AND cs.branch_id = _branch_id
+    FOR UPDATE;
+    IF NOT FOUND OR v_session.status <> 'open' THEN
+      RAISE EXCEPTION 'Cash session is not open for this branch'
+        USING ERRCODE = '55000';
+    END IF;
+    IF v_session.cashier_id <> v_actor_id
+       AND NOT private.is_tenant_admin(v_actor_id, _tenant_id)
+       AND NOT public.is_super_owner(v_actor_id) THEN
+      RAISE EXCEPTION 'Cannot use another cashier session'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  INSERT INTO public.supplier_payments (
+    tenant_id, branch_id, supplier_id, amount, payment_method,
+    reference, notes, created_by, cash_session_id
+  ) VALUES (
+    _tenant_id, _branch_id, _supplier_id, _amount, _payment_method,
+    NULLIF(pg_catalog.btrim(_reference), ''),
+    NULLIF(pg_catalog.btrim(_notes), ''),
+    v_actor_id, _cash_session_id
+  )
+  RETURNING * INTO v_payment;
+
+  INSERT INTO private.idempotency_write_contexts(
+    transaction_id, backend_pid, actor_id, table_name, row_id
+  ) VALUES (
+    txid_current(), pg_backend_pid(), v_actor_id, 'public.supplier_payments', v_payment.id
+  );
+
+  UPDATE public.supplier_payments p
+     SET idempotency_key = _idempotency_key,
+         idempotency_hash = v_request_hash
+   WHERE p.id = v_payment.id
+     AND p.tenant_id = _tenant_id
+     AND p.created_by = v_actor_id
+  RETURNING p.* INTO v_payment;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist supplier payment idempotency key'
+      USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_payment;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)
+  TO authenticated;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201130000_idempotent_supplier_payments.sql
+
+
+-- SOURCE MIGRATION: 20261201140000_private_idempotency_implementations.sql
+-- =====================================================================
+
+-- Keep exposed PostgREST entry points SECURITY INVOKER; privileged work lives in private functions.
+BEGIN;
+
+CREATE OR REPLACE FUNCTION private.create_sale_refund_idempotent(
+  _tenant_id uuid,
+  _sale_id uuid,
+  _reason text,
+  _refund_method public.payment_method,
+  _items jsonb,
+  _idempotency_key uuid
+)
+RETURNS public.sale_refunds
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_branch_id uuid;
+  v_request_hash text;
+  v_refund public.sale_refunds;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required to issue a refund'
+      USING ERRCODE = '28000';
+  END IF;
+  IF _idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'Refund idempotency key is required'
+      USING ERRCODE = '22023';
+  END IF;
+  IF NOT public.has_permission(v_actor_id, _tenant_id, 'sales.refund') THEN
+    RAISE EXCEPTION 'Missing sales.refund permission'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT s.branch_id INTO v_branch_id
+  FROM public.sales s
+  WHERE s.id = _sale_id AND s.tenant_id = _tenant_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Sale not found in this tenant' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT private.can_access_branch(v_actor_id, _tenant_id, v_branch_id) THEN
+    RAISE EXCEPTION 'You cannot refund sales in this branch' USING ERRCODE = '42501';
+  END IF;
+
+  v_request_hash := private.sale_refund_request_hash(
+    _tenant_id, _sale_id, btrim(_reason), _refund_method, _items
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':sale-refund:' || v_actor_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT r.* INTO v_refund
+  FROM public.sale_refunds r
+  WHERE r.tenant_id = _tenant_id
+    AND r.processed_by = v_actor_id
+    AND r.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_refund.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Refund idempotency key was already used with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_refund;
+  END IF;
+
+  v_refund := private.create_sale_refund(
+    _tenant_id, _sale_id, _reason, _refund_method, _items
+  );
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.sale_refunds', v_refund.id);
+  UPDATE public.sale_refunds r
+     SET idempotency_key = _idempotency_key,
+         idempotency_hash = v_request_hash
+   WHERE r.id = v_refund.id
+     AND r.tenant_id = _tenant_id
+     AND r.processed_by = v_actor_id
+  RETURNING r.* INTO v_refund;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist refund idempotency key'
+      USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_refund;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.create_purchase_return_idempotent(
+  _tenant_id uuid,
+  _purchase_id uuid,
+  _reason text,
+  _items jsonb,
+  _idempotency_key uuid
+)
+RETURNS public.purchase_returns
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_branch_id uuid;
+  v_request_hash text;
+  v_return public.purchase_returns;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication is required to return a purchase'
+      USING ERRCODE = '28000';
+  END IF;
+  IF _idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'Purchase-return idempotency key is required'
+      USING ERRCODE = '22023';
+  END IF;
+  IF NOT (
+    public.has_permission(v_actor_id, _tenant_id, 'purchases.returns.create')
+    OR public.has_permission(v_actor_id, _tenant_id, 'purchases.manage')
+  ) THEN
+    RAISE EXCEPTION 'Missing purchase-return permission'
+      USING ERRCODE = '42501';
+  END IF;
+
+  SELECT p.branch_id INTO v_branch_id
+  FROM public.purchases p
+  WHERE p.id = _purchase_id AND p.tenant_id = _tenant_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Purchase not found in this tenant' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT private.can_access_branch(v_actor_id, _tenant_id, v_branch_id) THEN
+    RAISE EXCEPTION 'You cannot return purchases from this branch'
+      USING ERRCODE = '42501';
+  END IF;
+
+  v_request_hash := private.purchase_return_request_hash(
+    _tenant_id, _purchase_id, btrim(_reason), _items
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':purchase-return:' || v_actor_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT r.* INTO v_return
+  FROM public.purchase_returns r
+  WHERE r.tenant_id = _tenant_id
+    AND r.processed_by = v_actor_id
+    AND r.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_return.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Purchase-return idempotency key was already used with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_return;
+  END IF;
+
+  v_return := private.create_purchase_return(
+    _tenant_id, _purchase_id, _reason, _items
+  );
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.purchase_returns', v_return.id);
+  UPDATE public.purchase_returns r
+     SET idempotency_key = _idempotency_key,
+         idempotency_hash = v_request_hash
+   WHERE r.id = v_return.id
+     AND r.tenant_id = _tenant_id
+     AND r.processed_by = v_actor_id
+  RETURNING r.* INTO v_return;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist purchase-return idempotency key'
+      USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_return;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.create_expense_idempotent(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _user_id uuid,
+  _amount numeric,
+  _category_id uuid,
+  _description text,
+  _paid_at date,
+  _idempotency_key uuid
+)
+RETURNS public.expenses
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_request_hash text;
+  v_expense_id uuid := gen_random_uuid();
+  v_expense public.expenses;
+BEGIN
+  IF v_actor_id IS NULL OR _user_id IS DISTINCT FROM v_actor_id THEN
+    RAISE EXCEPTION 'Expense creator must match the authenticated user'
+      USING ERRCODE = '42501';
+  END IF;
+  IF _idempotency_key IS NULL THEN
+    RAISE EXCEPTION 'Expense idempotency key is required'
+      USING ERRCODE = '22023';
+  END IF;
+  IF _tenant_id IS NULL OR _amount IS NULL
+     OR _amount <= 0 OR _amount::text IN ('NaN', 'Infinity', '-Infinity')
+     OR _paid_at IS NULL THEN
+    RAISE EXCEPTION 'Invalid expense amount or date'
+      USING ERRCODE = '22023';
+  END IF;
+  IF NOT (
+    public.has_permission(v_actor_id, _tenant_id, 'expenses.create')
+    OR public.has_permission(v_actor_id, _tenant_id, 'expenses.manage')
+  ) THEN
+    RAISE EXCEPTION 'Missing expense create permission'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF _branch_id IS NOT NULL THEN
+    IF NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id)
+       OR NOT EXISTS (
+         SELECT 1 FROM public.branches b
+         WHERE b.id = _branch_id AND b.tenant_id = _tenant_id
+       ) THEN
+      RAISE EXCEPTION 'Expense branch is outside the authenticated user scope'
+        USING ERRCODE = '42501';
+    END IF;
+  ELSIF NOT private.can_manage_expenses(v_actor_id, _tenant_id)
+     OR NOT private.can_access_creator_company(_tenant_id, v_actor_id) THEN
+    RAISE EXCEPTION 'Company-wide expense is outside the authenticated user scope'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF _category_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.expense_categories ec
+    WHERE ec.id = _category_id AND ec.tenant_id = _tenant_id
+  ) THEN
+    RAISE EXCEPTION 'Expense category does not belong to this tenant'
+      USING ERRCODE = '23503';
+  END IF;
+
+  v_request_hash := private.expense_request_hash(
+    _tenant_id, _branch_id, _user_id, _amount, _category_id, _description, _paid_at
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':expense:' || _user_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT e.* INTO v_expense
+  FROM public.expenses e
+  WHERE e.tenant_id = _tenant_id
+    AND e.user_id = _user_id
+    AND e.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_expense.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Expense idempotency key was already used with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_expense;
+  END IF;
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.expenses.insert', v_expense_id);
+
+  INSERT INTO public.expenses (
+    id, tenant_id, branch_id, user_id, amount, category_id, description, paid_at
+  ) VALUES (
+    v_expense_id, _tenant_id, _branch_id, _user_id, _amount, _category_id, NULLIF(btrim(_description), ''), _paid_at
+  )
+  RETURNING * INTO v_expense;
+
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.expenses', v_expense.id);
+
+  UPDATE public.expenses e
+     SET idempotency_key = _idempotency_key,
+         idempotency_hash = v_request_hash
+   WHERE e.id = v_expense.id
+     AND e.tenant_id = _tenant_id
+     AND e.user_id = _user_id
+  RETURNING e.* INTO v_expense;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist expense idempotency key'
+      USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_expense;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.create_supplier_payment_idempotent(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _supplier_id uuid,
+  _amount numeric,
+  _payment_method text,
+  _cash_session_id uuid,
+  _reference text,
+  _notes text,
+  _idempotency_key uuid
+)
+RETURNS public.supplier_payments
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_actor_id uuid := auth.uid();
+  v_request_hash text;
+  v_payment public.supplier_payments;
+  v_supplier public.suppliers%ROWTYPE;
+  v_session public.cash_sessions%ROWTYPE;
+BEGIN
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000';
+  END IF;
+  IF _idempotency_key IS NULL OR _tenant_id IS NULL OR _branch_id IS NULL
+     OR _supplier_id IS NULL OR _amount IS NULL
+     OR _amount <= 0 OR _amount::text IN ('NaN', 'Infinity', '-Infinity')
+     OR _payment_method IS NULL
+     OR _payment_method NOT IN ('cash', 'card', 'transfer', 'cheque', 'other')
+     OR (_payment_method = 'cash' AND _cash_session_id IS NULL)
+     OR (_payment_method <> 'cash' AND _cash_session_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'Invalid supplier payment details'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF NOT (
+    public.is_super_owner(v_actor_id)
+    OR public.has_permission(v_actor_id, _tenant_id, 'suppliers.manage')
+  ) THEN
+    RAISE EXCEPTION 'Missing suppliers.manage permission'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id) THEN
+    RAISE EXCEPTION 'Supplier payment branch is outside the authenticated user scope'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM public.branches b
+    WHERE b.id = _branch_id AND b.tenant_id = _tenant_id
+  ) THEN
+    RAISE EXCEPTION 'Supplier payment branch does not belong to this tenant'
+      USING ERRCODE = '23503';
+  END IF;
+  v_request_hash := private.supplier_payment_request_hash(
+    _tenant_id, _branch_id, _supplier_id, v_actor_id, _amount,
+    _payment_method, _cash_session_id, _reference, _notes
+  );
+
+  PERFORM pg_advisory_xact_lock(hashtextextended(
+    _tenant_id::text || ':supplier-payment:' || v_actor_id::text || ':' || _idempotency_key::text, 0
+  ));
+
+  SELECT p.* INTO v_payment
+  FROM public.supplier_payments p
+  WHERE p.tenant_id = _tenant_id
+    AND p.created_by = v_actor_id
+    AND p.idempotency_key = _idempotency_key
+  FOR UPDATE;
+
+  IF FOUND THEN
+    IF v_payment.idempotency_hash IS DISTINCT FROM v_request_hash THEN
+      RAISE EXCEPTION 'Supplier payment idempotency key was reused with a different request'
+        USING ERRCODE = '22023';
+    END IF;
+    RETURN v_payment;
+  END IF;
+
+  SELECT * INTO v_supplier
+  FROM public.suppliers s
+  WHERE s.id = _supplier_id AND s.tenant_id = _tenant_id
+  FOR UPDATE;
+  IF NOT FOUND OR NOT v_supplier.is_active THEN
+    RAISE EXCEPTION 'Supplier is missing or inactive'
+      USING ERRCODE = '23503';
+  END IF;
+
+  IF _payment_method = 'cash' THEN
+    SELECT * INTO v_session
+    FROM public.cash_sessions cs
+    WHERE cs.id = _cash_session_id
+      AND cs.tenant_id = _tenant_id
+      AND cs.branch_id = _branch_id
+    FOR UPDATE;
+    IF NOT FOUND OR v_session.status <> 'open' THEN
+      RAISE EXCEPTION 'Cash session is not open for this branch'
+        USING ERRCODE = '55000';
+    END IF;
+    IF v_session.cashier_id <> v_actor_id
+       AND NOT private.is_tenant_admin(v_actor_id, _tenant_id)
+       AND NOT public.is_super_owner(v_actor_id) THEN
+      RAISE EXCEPTION 'Cannot use another cashier session'
+        USING ERRCODE = '42501';
+    END IF;
+  END IF;
+
+  INSERT INTO public.supplier_payments (
+    tenant_id, branch_id, supplier_id, amount, payment_method,
+    reference, notes, created_by, cash_session_id
+  ) VALUES (
+    _tenant_id, _branch_id, _supplier_id, _amount, _payment_method,
+    NULLIF(pg_catalog.btrim(_reference), ''),
+    NULLIF(pg_catalog.btrim(_notes), ''),
+    v_actor_id, _cash_session_id
+  )
+  RETURNING * INTO v_payment;
+
+  INSERT INTO private.idempotency_write_contexts(
+    transaction_id, backend_pid, actor_id, table_name, row_id
+  ) VALUES (
+    txid_current(), pg_backend_pid(), v_actor_id, 'public.supplier_payments', v_payment.id
+  );
+
+  UPDATE public.supplier_payments p
+     SET idempotency_key = _idempotency_key,
+         idempotency_hash = v_request_hash
+   WHERE p.id = v_payment.id
+     AND p.tenant_id = _tenant_id
+     AND p.created_by = v_actor_id
+  RETURNING p.* INTO v_payment;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Could not persist supplier payment idempotency key'
+      USING ERRCODE = '40001';
+  END IF;
+
+  RETURN v_payment;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.create_sale_refund_idempotent(
+  _tenant_id uuid,
+  _sale_id uuid,
+  _reason text,
+  _refund_method public.payment_method,
+  _items jsonb,
+  _idempotency_key uuid
+)
+RETURNS public.sale_refunds
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_sale_refund_idempotent($1, $2, $3, $4, $5, $6);
+$function$;
+
+REVOKE ALL ON FUNCTION public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.create_purchase_return_idempotent(
+  _tenant_id uuid,
+  _purchase_id uuid,
+  _reason text,
+  _items jsonb,
+  _idempotency_key uuid
+)
+RETURNS public.purchase_returns
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_purchase_return_idempotent($1, $2, $3, $4, $5);
+$function$;
+
+REVOKE ALL ON FUNCTION public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.create_expense_idempotent(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _user_id uuid,
+  _amount numeric,
+  _category_id uuid,
+  _description text,
+  _paid_at date,
+  _idempotency_key uuid
+)
+RETURNS public.expenses
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_expense_idempotent($1, $2, $3, $4, $5, $6, $7, $8);
+$function$;
+
+REVOKE ALL ON FUNCTION public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.create_supplier_payment_idempotent(
+  _tenant_id uuid,
+  _branch_id uuid,
+  _supplier_id uuid,
+  _amount numeric,
+  _payment_method text,
+  _cash_session_id uuid,
+  _reference text,
+  _notes text,
+  _idempotency_key uuid
+)
+RETURNS public.supplier_payments
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_supplier_payment_idempotent($1, $2, $3, $4, $5, $6, $7, $8, $9);
+$function$;
+
+REVOKE ALL ON FUNCTION public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid) TO authenticated;
+
+COMMIT;
+
+
+-- END MIGRATION: 20261201140000_private_idempotency_implementations.sql
