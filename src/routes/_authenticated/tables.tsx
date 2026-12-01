@@ -130,8 +130,11 @@ function TablesPage() {
         </div>
       } />
       {branches.isError && <p role="alert" className="text-sm text-destructive">تعذر تحميل الفروع.</p>}
-      {tables.isError && <div role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">تعذر تحميل الطاولات. <Button variant="link" onClick={() => tables.refetch()}>إعادة المحاولة</Button></div>}
-      {tables.isLoading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin" /></div> :
+      {!branchId ? (
+        <Card><CardContent className="py-14 text-center text-muted-foreground"><Armchair className="mx-auto mb-3 h-8 w-8" />اختر الفرع أولاً لعرض الطاولات أو تحديث قائمتها.</CardContent></Card>
+      ) : tables.isError ? (
+        <div role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">تعذر تحميل الطاولات. <Button variant="link" disabled={tables.isFetching} onClick={() => void tables.refetch()}>إعادة المحاولة</Button></div>
+      ) : tables.isLoading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin" /></div> :
         (tables.data ?? []).length === 0 ? <Card><CardContent className="py-14 text-center text-muted-foreground"><Armchair className="mx-auto mb-3 h-8 w-8" />لا توجد طاولات في هذا الفرع بعد.</CardContent></Card> :
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {(tables.data ?? []).map((table) => {
@@ -153,7 +156,7 @@ function TablesPage() {
           })}
         </div>
       }
-      <Button type="button" variant="ghost" size="sm" onClick={() => tables.refetch()}><RefreshCw className="ml-2 h-4 w-4" />تحديث القائمة</Button>
+      <Button type="button" variant="ghost" size="sm" disabled={!branchId || tables.isFetching} onClick={() => { if (branchId) void tables.refetch(); }}><RefreshCw className="ml-2 h-4 w-4" />تحديث القائمة</Button>
       <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) resetForm(); }}>
         <DialogContent dir="rtl">
           <DialogHeader><DialogTitle>{editing ? "تعديل الطاولة" : "إضافة طاولة"}</DialogTitle></DialogHeader>
