@@ -32,3 +32,8 @@ test("expense retries are serialized and mismatched payload reuse is rejected", 
   assert.match(migration, /INSERT INTO private\\.idempotency_write_contexts/);
   assert.doesNotMatch(migration, /set_config\\(\x27app\\.idempotency_write/);
 });
+
+test("expense idempotency metadata requires a private transaction capability", () => {
+  assert.match(migration, /idempotency_write_contexts/);
+  assert.doesNotMatch(migration, /set_config|current_setting/);
+});
