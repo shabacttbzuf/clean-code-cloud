@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(15);
+SELECT plan(16);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='supplier_payments' AND column_name='idempotency_key' AND data_type='uuid'), 'supplier payments store UUID idempotency keys');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='supplier_payments' AND column_name='idempotency_hash' AND data_type='text'), 'supplier payments store request fingerprints');
@@ -38,6 +38,12 @@ SELECT like(
   (SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure),
   '%NOT v_supplier.is_active%',
   'inactive suppliers cannot receive new payments'
+);
+
+SELECT ok(
+  position('RETURN v_payment' IN (SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure))
+  < position('v_session.status <> ''open''' IN (SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure)),
+  'a committed idempotent retry returns before checking mutable cash-session state'
 );
 
 SELECT * FROM finish();
