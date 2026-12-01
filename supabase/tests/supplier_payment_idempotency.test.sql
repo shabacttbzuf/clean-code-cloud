@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(12);
+SELECT plan(15);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='supplier_payments' AND column_name='idempotency_key' AND data_type='uuid'), 'supplier payments store UUID idempotency keys');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='supplier_payments' AND column_name='idempotency_hash' AND data_type='text'), 'supplier payments store request fingerprints');
@@ -20,6 +20,23 @@ SELECT ok(
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_supplier_payments_idempotency_metadata' AND NOT tgisinternal)
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='validate_supplier_payment_cash_session' AND NOT tgisinternal),
   'metadata guards and original cash-session validation trigger remain installed'
+);
+
+
+SELECT like(
+  (SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure),
+  '%v_session.status <> ''open''%',
+  'cash supplier payments require an open session belonging to the selected branch'
+);
+SELECT like(
+  (SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure),
+  '%v_session.cashier_id <> v_actor_id%',
+  'cash supplier payments cannot use another cashier session without tenant admin authority'
+);
+SELECT like(
+  (SELECT prosrc FROM pg_proc WHERE oid='public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure),
+  '%NOT v_supplier.is_active%',
+  'inactive suppliers cannot receive new payments'
 );
 
 SELECT * FROM finish();
