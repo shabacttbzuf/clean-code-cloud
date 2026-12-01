@@ -49,11 +49,26 @@ SELECT ok(
   'authenticated can execute the public payroll RPC'
 );
 
-SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure), 'payroll generation serializes concurrent runs for a tenant period');
+SELECT ok(
+  (SELECT position('pg_advisory_xact_lock' in prosrc) > 0
+   FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
+  'payroll generation serializes concurrent runs for a tenant period'
+);
 
-SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure), 'employee, bonus, and deduction rows are locked during generation');
+SELECT ok(
+  (SELECT position('FOR UPDATE OF e' in prosrc) > 0
+      AND position('FOR UPDATE OF b' in prosrc) > 0
+      AND position('FOR UPDATE OF d' in prosrc) > 0
+      AND position('FOR SHARE OF a' in prosrc) > 0
+   FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
+  'employee, attendance, bonus, and deduction rows are locked during generation'
+);
 
-SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure), 'only unclaimed bonus and deduction rows are consumed');
+SELECT ok(
+  (SELECT position('payroll_item_id IS NULL' in prosrc) > 0
+   FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
+  'only unclaimed bonus and deduction rows are consumed'
+);
 
 SELECT ok(
   (SELECT position('status <> ''rejected''' in prosrc) > 0
