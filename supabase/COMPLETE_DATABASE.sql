@@ -22209,6 +22209,8 @@ DECLARE
   v_actor_id uuid := auth.uid();
   v_request_hash text;
   v_payment public.supplier_payments;
+  v_supplier public.suppliers%ROWTYPE;
+  v_session public.cash_sessions%ROWTYPE;
 BEGIN
   IF v_actor_id IS NULL THEN
     RAISE EXCEPTION 'Authentication required' USING ERRCODE = '28000';
@@ -22242,12 +22244,32 @@ BEGIN
     RAISE EXCEPTION 'Supplier payment branch does not belong to this tenant'
       USING ERRCODE = '23503';
   END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM public.suppliers s
-    WHERE s.id = _supplier_id AND s.tenant_id = _tenant_id
-  ) THEN
-    RAISE EXCEPTION 'Supplier does not belong to this tenant'
+  SELECT * INTO v_supplier
+  FROM public.suppliers s
+  WHERE s.id = _supplier_id AND s.tenant_id = _tenant_id
+  FOR UPDATE;
+  IF NOT FOUND OR NOT v_supplier.is_active THEN
+    RAISE EXCEPTION 'Supplier is missing or inactive'
       USING ERRCODE = '23503';
+  END IF;
+
+  IF _payment_method = 'cash' THEN
+    SELECT * INTO v_session
+    FROM public.cash_sessions cs
+    WHERE cs.id = _cash_session_id
+      AND cs.tenant_id = _tenant_id
+      AND cs.branch_id = _branch_id
+    FOR UPDATE;
+    IF NOT FOUND OR v_session.status <> 'open' THEN
+      RAISE EXCEPTION 'Cash session is not open for this branch'
+        USING ERRCODE = '55000';
+    END IF;
+    IF v_session.cashier_id <> v_actor_id
+       AND NOT private.is_tenant_admin(v_actor_id, _tenant_id)
+       AND NOT public.is_super_owner(v_actor_id) THEN
+      RAISE EXCEPTION 'Cannot use another cashier session'
+        USING ERRCODE = '42501';
+    END IF;
   END IF;
 
   v_request_hash := private.supplier_payment_request_hash(
