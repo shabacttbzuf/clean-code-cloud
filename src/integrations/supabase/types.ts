@@ -2787,6 +2787,8 @@ export type Database = {
       supplier_payments: {
         Row: {
           id: string
+          idempotency_key: string | null
+          idempotency_hash: string | null
           tenant_id: string
           branch_id: string
           cash_session_id: string | null
@@ -2801,6 +2803,8 @@ export type Database = {
         }
         Insert: {
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           tenant_id: string
           branch_id: string
           cash_session_id?: string | null
@@ -2815,6 +2819,8 @@ export type Database = {
         }
         Update: {
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           tenant_id?: string
           branch_id?: string
           cash_session_id?: string | null
@@ -3185,6 +3191,20 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      create_supplier_payment_idempotent: {
+        Args: {
+          _amount: number
+          _branch_id: string
+          _cash_session_id: string | null
+          _idempotency_key: string
+          _notes: string | null
+          _payment_method: string
+          _reference: string | null
+          _supplier_id: string
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["supplier_payments"]["Row"]
       }
       create_expense_idempotent: {
         Args: {
