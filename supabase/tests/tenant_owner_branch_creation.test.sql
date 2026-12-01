@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(4);
+select plan(6);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -70,7 +70,7 @@ select is(
 );
 
 select throws_ok(
-  'insert into public.branches(id,tenant_id,company_id,name) values (''00000000-0000-0000-0000-000000000333'',''00000000-0000-0000-0000-000000000311'',''00000000-0000-0000-0000-000000000322'',''Branch-scoped owner cannot cross company'')',
+  'insert into public.branches(id,tenant_id,company_id,name) values (''00000000-0000-0000-0000-000000000334'',''00000000-0000-0000-0000-000000000311'',''00000000-0000-0000-0000-000000000322'',''Branch-scoped owner cannot cross company'')',
   '42501', null,
   'Branch-scoped owner cannot create a branch in another company'
 );
