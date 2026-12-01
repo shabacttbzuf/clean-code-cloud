@@ -30,7 +30,7 @@ SELECT is(
            'public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure
          )))),
   0,
-  'Only the two reviewed marketing RPCs may be executable by authenticated; anon gets none'
+  'Only reviewed marketing and idempotency RPCs may be executable by authenticated; anon gets none'
 );
 
 SELECT is(
