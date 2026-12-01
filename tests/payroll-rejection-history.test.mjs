@@ -20,7 +20,13 @@ test("payroll item rows snapshot adjustment identity, reason, type, amount and d
   assert.match(atomic, /'type', v_deduction\.deduction_type, 'applied_date', v_deduction\.applied_date/);
 });
 
-test("rejecting payroll retains run totals and payroll item history while releasing source adjustments", () => {
+test("rejecting payroll backfills legacy details and retains item history while releasing source adjustments", () => {
+  const snapshotAt = rejection.indexOf("UPDATE public.payroll_items pi");
+  const bonusDetachAt = rejection.indexOf("UPDATE public.bonuses");
+  const deductionDetachAt = rejection.indexOf("UPDATE public.deductions");
+  assert.ok(snapshotAt >= 0 && snapshotAt < bonusDetachAt && snapshotAt < deductionDetachAt);
+  assert.match(rejection, /bonus_details = COALESCE/);
+  assert.match(rejection, /deduction_details = COALESCE/);
   assert.doesNotMatch(rejection, /DELETE\s+FROM\s+public\.payroll_items/i);
   assert.doesNotMatch(rejection, /total_(?:gross|net|bonuses|deductions)\s*=\s*0/i);
   assert.match(rejection, /SET payroll_item_id = NULL/);
