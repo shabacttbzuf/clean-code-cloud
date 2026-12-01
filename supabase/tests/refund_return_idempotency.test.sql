@@ -9,8 +9,8 @@ SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='p
 SELECT ok(EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='sale_refunds' AND indexname='sale_refunds_tenant_actor_idempotency_key_uidx'), 'refund idempotency keys are unique per tenant and actor');
 SELECT ok(EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='purchase_returns' AND indexname='purchase_returns_tenant_actor_idempotency_key_uidx'), 'supplier-return idempotency keys are unique per tenant and actor');
 
-SELECT ok(to_regprocedure('private.sale_refund_request_hash(uuid,uuid,text,public.payment_method,jsonb)') IS NOT NULL, 'refund request fingerprint helper exists');
-SELECT ok(to_regprocedure('private.purchase_return_request_hash(uuid,uuid,text,jsonb)') IS NOT NULL, 'supplier-return request fingerprint helper exists');
+SELECT ok((SELECT prosrc LIKE '%extensions.digest%' FROM pg_proc WHERE oid='private.sale_refund_request_hash(uuid,uuid,text,public.payment_method,jsonb)'::regprocedure), 'refund request fingerprint uses SHA-256');
+SELECT ok((SELECT prosrc LIKE '%extensions.digest%' FROM pg_proc WHERE oid='private.purchase_return_request_hash(uuid,uuid,text,jsonb)'::regprocedure), 'supplier-return request fingerprint uses SHA-256');
 SELECT ok(to_regprocedure('public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid)') IS NOT NULL, 'idempotent refund RPC exists');
 SELECT ok(to_regprocedure('public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid)') IS NOT NULL, 'idempotent supplier-return RPC exists');
 
