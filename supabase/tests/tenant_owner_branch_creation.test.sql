@@ -18,16 +18,20 @@ values
   ('00000000-0000-0000-0000-000000000321','00000000-0000-0000-0000-000000000311','Owner company'),
   ('00000000-0000-0000-0000-000000000322','00000000-0000-0000-0000-000000000311','Other company');
 
+-- The branch trigger validates the actor's tenant-wide owner membership
+-- even while fixtures are inserted by the migration-test database role.
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000301',true);
+
+insert into public.user_roles(user_id, tenant_id, role, company_id, branch_id)
+values ('00000000-0000-0000-0000-000000000301','00000000-0000-0000-0000-000000000311','owner',null,null);
+
 insert into public.branches(id,tenant_id,company_id,name)
 values ('00000000-0000-0000-0000-000000000330','00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000321','Existing scoped branch');
 
 insert into public.user_roles(user_id, tenant_id, role, company_id, branch_id)
 values
-  ('00000000-0000-0000-0000-000000000301','00000000-0000-0000-0000-000000000311','owner',null,null),
   ('00000000-0000-0000-0000-000000000302','00000000-0000-0000-0000-000000000311','manager','00000000-0000-0000-0000-000000000321',null),
   ('00000000-0000-0000-0000-000000000303','00000000-0000-0000-0000-000000000311','owner',null,'00000000-0000-0000-0000-000000000330');
-
-select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000301',true);
 set local role authenticated;
 
 select lives_ok(
