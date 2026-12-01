@@ -170,9 +170,9 @@
 
 152. `supabase/migrations/20261201110000_customer_payment_idempotency_fingerprint.sql`
 
-153. `supabase/migrations/20261201120000_idempotent_supplier_payments.sql`
+153. `supabase/migrations/20261201120000_harden_branch_access_tenant_scope.sql`
 
-154. `supabase/migrations/20261201120000_idempotent_supplier_payments.sql`
+154. `supabase/migrations/20261201130000_idempotent_supplier_payments.sql`
 
 **الإجمالي: 154 ترحيلاً.**
 
