@@ -21,7 +21,7 @@ test("POS supports dine-in, takeaway and delivery through the validated server R
   assert.match(pos, /create_pos_order_idempotent/);
   assert.match(pos, /create_pos_order_with_promotion_idempotent/);
   assert.match(pos, /_idempotency_key: idempotencyKey/);
-  assert.match(pos, /Never silently downgrade dine-in or delivery/);
+  assert.match(pos, /if \\(isMissingRpc\\(saleErr\\)\\)[\\s\\S]*throw new Error/);
   assert.match(pos, /orderType !== "takeaway"/);
   assert.match(pos, /_order_type: orderType/);
   assert.match(pos, /_table_id:/);
