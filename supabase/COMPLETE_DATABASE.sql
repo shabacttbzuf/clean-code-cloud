@@ -19939,12 +19939,34 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201070000_allow_tenant_owner_branch_creation.sql
--- =====================================================================
 
 -- Tenant-wide owners can create or move a branch into any company in their tenant.
 -- Company-scoped owners/managers remain restricted to their assigned company.
 -- This fixes the trigger-level denial without weakening the existing RLS policy.
 begin;
+
+-- A tenant owner is a tenant-wide owner, not an owner role scoped to one branch.
+CREATE OR REPLACE FUNCTION private.is_tenant_owner_user(
+  _user_id uuid,
+  _tenant_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, pg_temp
+AS $function$
+  SELECT _user_id = (SELECT auth.uid())
+    AND EXISTS (
+      SELECT 1
+      FROM public.user_roles ur
+      WHERE ur.user_id = _user_id
+        AND ur.tenant_id = _tenant_id
+        AND ur.role = 'owner'
+        AND ur.company_id IS NULL
+        AND ur.branch_id IS NULL
+    );
+$function$;
 
 create or replace function private.assign_creator_and_validate_branch_company()
 returns trigger
@@ -20018,6 +20040,7 @@ begin
   return new;
 end;
 $$;
+
 
 commit;
 
