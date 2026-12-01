@@ -20554,6 +20554,7 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201060000_pos_purchase_idempotency.sql
+-- =====================================================================
 
 -- Database-backed idempotency for POS checkout and purchase creation.
 -- The wrapper functions serialize the same key, compare a canonical request
