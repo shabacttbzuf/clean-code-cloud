@@ -5,19 +5,22 @@ import { readFileSync } from "node:fs";
 const pos = readFileSync(new URL("../src/routes/_authenticated/pos.tsx", import.meta.url), "utf8");
 
 test("POS validates restored branch against the current user's allowed branch list", () => {
-  assert.match(pos, /if \(!branches\.isSuccess\) return;/);
-  assert.match(pos, /allowedBranches\.some\(\(branch\) => branch\.id === branchId\)/);
-  assert.match(pos, /const fallbackBranchId = membership\?\.branch_id[\s\S]*allowedBranches\[0\]\?\.id \?\? null/);
+  assert.ok(pos.includes("if (!branches.isSuccess) return;"));
+  assert.ok(pos.includes("allowedBranches.some((branch) => branch.id === branchId)"));
+  assert.ok(pos.includes("const fallbackBranchId = membership?.branch_id"));
+  assert.ok(pos.includes("allowedBranches[0]?.id ?? null"));
 });
 
-test("changing branch preserves the old invoice only as a draft under the old branch key", () => {
-  assert.match(pos, /const previousContext = previousBranchContextRef\.current/);
-  assert.match(pos, /previousDraftKey = `\$\{DRAFTS_KEY\}:\$\{tenantId \?\? "none"\}:\$\{userId \?\? "none"\}:\$\{previousBranchId \?\? "none"\}`/);
-  assert.match(pos, /saveDrafts\(\[branchDraft, \.\.\.previousDrafts\]\.slice\(0, 100\), previousDraftKey\)/);
-  assert.match(pos, /previousContext\.tenantId !== tenantId \|\| previousContext\.userId !== userId \|\| previousContext\.branchId !== branchId/);\n  assert.match(pos, /setCart\(\[\]\)/);
-  assert.match(pos, /setSelectedCustomerId\("none"\)/);
-  assert.match(pos, /setSelectedPromotionId\("")/);
-  assert.match(pos, /setSelectedTableId\("none"\)/);
-  assert.match(pos, /setPaidAmount\("")/);
-  assert.match(pos, /setReviewOpen\(false\)/);
+test("changing branch preserves the old invoice only as a draft under its original tenant, user and branch", () => {
+  assert.ok(pos.includes("const previousContext = previousBranchContextRef.current"));
+  assert.ok(pos.includes('previousDraftKey = `${DRAFTS_KEY}:${previousContext.tenantId}:${previousContext.userId}:${previousContext.branchId ?? "none"}`'));
+  assert.ok(pos.includes("saveDrafts([branchDraft, ...previousDrafts].slice(0, 100), previousDraftKey)"));
+  assert.ok(pos.includes("previousContext.tenantId !== tenantId || previousContext.userId !== userId || previousContext.branchId !== branchId"));
+  assert.ok(pos.includes("if (previousContext.tenantId !== tenantId || previousContext.userId !== userId || previousContext.branchId !== branchId) return;"));
+  assert.ok(pos.includes("setCart([])"));
+  assert.ok(pos.includes('setSelectedCustomerId("none")'));
+  assert.ok(pos.includes('setSelectedPromotionId("")'));
+  assert.ok(pos.includes('setSelectedTableId("none")'));
+  assert.ok(pos.includes('setPaidAmount("")'));
+  assert.ok(pos.includes("setReviewOpen(false)"));
 });
