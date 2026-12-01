@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(9);
+select plan(13);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -8,7 +8,8 @@ insert into auth.users (
 ) values
   ('00000000-0000-0000-0000-000000000301','authenticated','authenticated','mo-tenant-owner@example.invalid','',now(),'{}','{}',now(),now()),
   ('00000000-0000-0000-0000-000000000302','authenticated','authenticated','mo-company-manager@example.invalid','',now(),'{}','{}',now(),now()),
-  ('00000000-0000-0000-0000-000000000303','authenticated','authenticated','mo-branch-owner@example.invalid','',now(),'{}','{}',now(),now());
+  ('00000000-0000-0000-0000-000000000303','authenticated','authenticated','mo-branch-owner@example.invalid','',now(),'{}','{}',now(),now()),
+  ('00000000-0000-0000-0000-000000000304','authenticated','authenticated','mo-branch-manager@example.invalid','',now(),'{}','{}',now(),now());
 
 insert into public.tenants(id, name, owner_id)
 values ('00000000-0000-0000-0000-000000000311','Mo branch trigger regression','00000000-0000-0000-0000-000000000301');
@@ -20,6 +21,18 @@ values
 
 -- The branch trigger validates the actor's tenant-wide owner membership
 -- even while fixtures are inserted by the migration-test database role.
+update public.profiles
+set tenant_id='00000000-0000-0000-0000-000000000311',
+    company_id='00000000-0000-0000-0000-000000000321',
+    branch_id=null
+where id='00000000-0000-0000-0000-000000000301';
+
+update public.profiles
+set tenant_id='00000000-0000-0000-0000-000000000311',
+    company_id='00000000-0000-0000-0000-000000000321',
+    branch_id='00000000-0000-0000-0000-000000000330'
+where id='00000000-0000-0000-0000-000000000304';
+
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000301',true);
 
 insert into public.user_roles(user_id, tenant_id, role, company_id, branch_id)
@@ -31,7 +44,8 @@ values ('00000000-0000-0000-0000-000000000330','00000000-0000-0000-0000-00000000
 insert into public.user_roles(user_id, tenant_id, role, company_id, branch_id)
 values
   ('00000000-0000-0000-0000-000000000302','00000000-0000-0000-0000-000000000311','manager','00000000-0000-0000-0000-000000000321',null),
-  ('00000000-0000-0000-0000-000000000303','00000000-0000-0000-0000-000000000311','owner',null,'00000000-0000-0000-0000-000000000330');
+  ('00000000-0000-0000-0000-000000000303','00000000-0000-0000-0000-000000000311','owner',null,'00000000-0000-0000-0000-000000000330'),
+  ('00000000-0000-0000-0000-000000000304','00000000-0000-0000-0000-000000000311','manager','00000000-0000-0000-0000-000000000321','00000000-0000-0000-0000-000000000330');
 set local role authenticated;
 
 select lives_ok(
@@ -95,6 +109,34 @@ select is(
   private.can_access_creator_company('00000000-0000-0000-0000-000000000311',auth.uid()),
   false,
   'branch-scoped owner is not granted tenant-wide creator-company access'
+);
+
+reset role;
+select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000304',true);
+set local role authenticated;
+
+select is(
+  private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000330'),
+  true,
+  'branch manager can access the assigned branch'
+);
+
+select is(
+  private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000331'),
+  false,
+  'branch manager cannot access another branch in the same company'
+);
+
+select is(
+  private.can_access_creator_company('00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000301'),
+  false,
+  'branch manager cannot access branchless company-level creator records'
+);
+
+select is(
+  private.can_access_creator_company('00000000-0000-0000-0000-000000000311',auth.uid()),
+  true,
+  'branch manager retains access to records created within their own branch'
 );
 
 reset role;
