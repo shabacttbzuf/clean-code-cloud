@@ -1,6 +1,6 @@
 BEGIN;
 CREATE EXTENSION IF NOT EXISTS pgtap WITH SCHEMA extensions;
-SELECT plan(14);
+SELECT plan(15);
 
 SELECT is(
   (SELECT count(*)::int
@@ -21,12 +21,13 @@ SELECT is(
      AND p.prosecdef
      AND (has_function_privilege('anon', p.oid, 'EXECUTE')
        OR (has_function_privilege('authenticated', p.oid, 'EXECUTE')
-         AND NOT (
-           (p.proname = 'get_marketing_campaign_analytics'
-             AND pg_get_function_identity_arguments(p.oid) = 'uuid')
-           OR
-           (p.proname = 'record_marketing_campaign_event'
-             AND pg_get_function_identity_arguments(p.oid) = 'uuid, text')
+         AND p.oid NOT IN (
+           'public.get_marketing_campaign_analytics(uuid)'::regprocedure,
+           'public.record_marketing_campaign_event(uuid,text)'::regprocedure,
+           'public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid)'::regprocedure,
+           'public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid)'::regprocedure,
+           'public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure,
+           'public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure
          )))),
   0,
   'Only the two reviewed marketing RPCs may be executable by authenticated; anon gets none'
@@ -224,6 +225,28 @@ SELECT is(
   'Marketing campaign writes retain restrictive company-scope policies'
 );
 
+
+SELECT ok(
+  (
+    SELECT count(*) = 4
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid=p.pronamespace
+    WHERE n.nspname='public'
+      AND p.oid IN ('public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid)'::regprocedure,
+           'public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid)'::regprocedure,
+           'public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure,
+           'public.create_supplier_payment_idempotent(uuid,uuid,uuid,numeric,text,uuid,text,text,uuid)'::regprocedure)
+      AND p.prosecdef
+      AND has_function_privilege('authenticated',p.oid,'EXECUTE')
+      AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+      AND p.prosrc ILIKE '%auth.uid()%'
+      AND EXISTS (
+        SELECT 1 FROM unnest(coalesce(p.proconfig,ARRAY[]::text[])) cfg
+        WHERE cfg LIKE 'search_path=pg_catalog, public, private, auth, pg_temp%'
+      )
+  ),
+  'Each public idempotency definer wrapper binds auth.uid, pins search_path, and is authenticated-only'
+);
 
 SELECT * FROM finish();
 ROLLBACK;
