@@ -439,13 +439,20 @@ function TopBar() {
     { title: "مركز المساعدة والدعم", url: "/support", permission: undefined },
   ];
   const searchQuery = globalSearch.trim().toLocaleLowerCase("ar");
+  const globalSearchAliases: Record<string, string[]> = {
+    "/inventory": ["المخزون", "inventory", "رصيد المخزون", "أرصدة المخزون"],
+    "/inventory/movements": ["المخزون", "حركة المخزون", "inventory movements", "حركات المخزون"],
+  };
   const searchItems = globalSearchCatalog
     .filter((item, index, all) => all.findIndex((candidate) => candidate.url === item.url) === index)
     .filter((item) => {
       const permitted = isSuperOwner || (item.permission
         ? !!permissions.has(item.permission)
         : item.url === "/profile" || item.url === "/support");
-      return permitted && searchQuery.length > 0 && item.title.toLocaleLowerCase("ar").includes(searchQuery);
+      const searchable = [item.title, ...(globalSearchAliases[item.url] ?? [])]
+        .join(" ")
+        .toLocaleLowerCase("ar");
+      return permitted && searchQuery.length > 0 && searchable.includes(searchQuery);
     }).slice(0, 10);
 
   const canSelectAllBranches = !membership?.branch_id && (isSuperOwner || ["owner", "manager", "accountant"].includes(membership?.role ?? ""));
