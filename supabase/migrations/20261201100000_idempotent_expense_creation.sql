@@ -146,7 +146,9 @@ BEGIN
   )
   RETURNING * INTO v_expense;
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.expenses', v_expense.id);
+
   UPDATE public.expenses e
      SET idempotency_key = _idempotency_key,
          idempotency_hash = v_request_hash
