@@ -57,7 +57,7 @@ These migrations are staged in the current review branches and must be tested in
 5. `20261201060000_pos_purchase_idempotency.sql` — stores request keys/fingerprints and makes POS/purchase retries return the original committed record instead of duplicating stock and cash movements.
 6. `20261201080000_preserve_rejected_payroll_history.sql` — retains rejected payroll items and totals, backfills bonus/deduction detail snapshots before releasing source adjustments for a corrected rerun.
 
-The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies thirteen local-only migration names, of which five are pending changes (the payroll rerun migration plus four new stacked migrations) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
+The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies thirteen local-only migration names, of which six are pending changes (the payroll rerun migration plus five new stacked migrations) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
 
 ## Required deployment sequence
 
