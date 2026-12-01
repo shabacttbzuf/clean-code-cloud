@@ -1,10 +1,13 @@
 BEGIN;
-SELECT plan(20);
+SELECT plan(22);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='paid_by' AND data_type='uuid'), 'payroll runs record the authenticated payment actor');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='payment_method' AND udt_name='payment_method'), 'payroll runs record the payment method');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='payment_reference'), 'payroll runs record non-cash payment references');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='cash_session_id'), 'cash payroll disbursements are tied to a cash session');
+
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_runs'::regclass AND conname='payroll_runs_payment_method_check'), 'only cash, card and transfer are valid payroll disbursement methods');
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_runs'::regclass AND conname='payroll_runs_cash_session_scope_fkey'), 'cash session foreign key binds the payment to the same tenant and branch');
 
 SELECT ok(to_regprocedure('private.guard_payroll_paid_transition()') IS NOT NULL, 'payroll paid transition guard exists');
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.payroll_runs'::regclass AND tgname='payroll_runs_guard_paid_transition' AND NOT tgisinternal), 'payroll paid transition guard is installed');
