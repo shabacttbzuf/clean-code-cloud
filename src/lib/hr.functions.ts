@@ -70,20 +70,30 @@ export const approvePayroll = createServerFn({ method: "POST" })
 
 export const markPayrollPaid = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((data) => z.object({ id: z.string().uuid(), tenant_id: z.string().uuid() }).parse(data))
+  .inputValidator((data) =>
+    z.object({
+      id: z.string().uuid(),
+      tenant_id: z.string().uuid(),
+      payment_method: z.enum(["cash", "card", "transfer"]),
+      cash_session_id: z.string().uuid().nullable(),
+      payment_reference: z.string().trim().max(120).nullable(),
+    }).parse(data),
+  )
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "payroll.approve");
-    const { data: updated, error } = await context.supabase
-      .from("payroll_runs")
-      .update({ status: "paid", paid_at: new Date().toISOString() })
-      .eq("id", data.id)
-      .eq("tenant_id", data.tenant_id)
-      .eq("status", "approved")
-      .select("id")
-      .maybeSingle();
+    const { data: result, error } = await context.supabase.rpc("mark_payroll_paid", {
+      _tenant_id: data.tenant_id,
+      _run_id: data.id,
+      _payment_method: data.payment_method,
+      _cash_session_id: data.cash_session_id,
+      _payment_reference: data.payment_reference,
+    });
     if (error) throw new Error(error.message);
-    if (!updated) throw new Error("لا يمكن صرف دورة الرواتب: يجب أن تكون معتمدة أولاً.");
-    return { ok: true };
+    const paymentResult = result as { status?: string; already_paid?: boolean } | null;
+    if (paymentResult?.status !== "paid") {
+      throw new Error("تعذر التحقق من تسجيل صرف الرواتب.");
+    }
+    return { ok: true, already_paid: paymentResult.already_paid === true };
   });
 
 /**

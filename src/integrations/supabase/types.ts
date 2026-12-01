@@ -1787,6 +1787,10 @@ export type Database = {
           created_by: string | null
           id: string
           notes: string | null
+          paid_by: string | null
+          payment_method: Database["public"]["Enums"]["payment_method"] | null
+          payment_reference: string | null
+          cash_session_id: string | null
           paid_at: string | null
           period_month: number
           period_year: number
@@ -1809,6 +1813,10 @@ export type Database = {
           created_by?: string | null
           id?: string
           notes?: string | null
+          paid_by?: string | null
+          payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          payment_reference?: string | null
+          cash_session_id?: string | null
           paid_at?: string | null
           period_month: number
           period_year: number
@@ -1831,6 +1839,10 @@ export type Database = {
           created_by?: string | null
           id?: string
           notes?: string | null
+          paid_by?: string | null
+          payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          payment_reference?: string | null
+          cash_session_id?: string | null
           paid_at?: string | null
           period_month?: number
           period_year?: number
@@ -1852,6 +1864,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "branches"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "payroll_runs_cash_session_scope_fkey"
+            columns: ["cash_session_id", "tenant_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "cash_sessions"
+            referencedColumns: ["id", "tenant_id", "branch_id"]
           },
           {
             foreignKeyName: "payroll_runs_tenant_id_fkey"
@@ -3332,6 +3351,16 @@ export type Database = {
           _tenant_id: string
         }
         Returns: Database["public"]["Tables"]["customer_payments"]["Row"]
+      }
+      mark_payroll_paid: {
+        Args: {
+          _cash_session_id: string | null
+          _payment_method: Database["public"]["Enums"]["payment_method"]
+          _payment_reference: string | null
+          _run_id: string
+          _tenant_id: string
+        }
+        Returns: Json
       }
       reject_payroll_run: {
         Args: {

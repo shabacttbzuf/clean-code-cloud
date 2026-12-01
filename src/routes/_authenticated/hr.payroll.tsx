@@ -15,12 +15,13 @@ import { PageHeader } from "@/components/page-header";
 import { formatMoney, formatDate } from "@/lib/format";
 import { runMonthlyPayroll, approvePayroll, markPayrollPaid, rejectPayroll } from "@/lib/hr.functions";
 import { Textarea } from "@/components/ui/textarea";
+import { Input } from "@/components/ui/input";
 
 export const Route = createFileRoute("/_authenticated/hr/payroll")({
   component: PayrollPage,
 });
 
-type Run = { id: string; period_month: number; period_year: number; status: string; total_gross: number; total_net: number; total_bonuses: number; total_deductions: number; approved_at: string | null; paid_at: string | null; created_at: string; rejection_reason?: string | null };
+type Run = { id: string; branch_id: string | null; period_month: number; period_year: number; status: string; total_gross: number; total_net: number; total_bonuses: number; total_deductions: number; approved_at: string | null; paid_at: string | null; paid_by: string | null; payment_method: "cash" | "card" | "transfer" | null; payment_reference: string | null; cash_session_id: string | null; created_at: string; rejection_reason?: string | null };
 type Item = { id: string; employee_id: string; base_salary: number; bonuses_total: number; deductions_total: number; gross: number; net: number };
 
 const statusLabels: Record<string, string> = { draft: "مسودة", approved: "معتمد", paid: "مدفوع", cancelled: "ملغى", rejected: "مرفوض" };
@@ -79,6 +80,27 @@ function PayrollPage() {
   const rejectFn = useServerFn(rejectPayroll);
   const [rejecting, setRejecting] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [payingRun, setPayingRun] = useState<Run | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "transfer">("cash");
+  const [paymentReference, setPaymentReference] = useState("");
+  const [paymentCashSessionId, setPaymentCashSessionId] = useState("");
+
+  const paymentCashSessions = useQuery({
+    queryKey: ["payroll-payment-cash-sessions", userId, tenantId, payingRun?.branch_id],
+    queryFn: async () => {
+      if (!payingRun?.branch_id) return [];
+      const { data, error } = await supabase
+        .from("cash_sessions")
+        .select("id, cashier_id, opened_at")
+        .eq("tenant_id", tenantId!)
+        .eq("branch_id", payingRun.branch_id)
+        .eq("status", "open")
+        .order("opened_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: !!payingRun && paymentMethod === "cash" && !!payingRun.branch_id,
+  });
 
   const run = useMutation({
     mutationFn: () => { if (!canRunPayroll) throw new Error("لا تملك صلاحية تشغيل الرواتب."); return runFn({ data: { tenant_id: tenantId!, branch_id: activeBranchId, month, year } }); },
@@ -93,8 +115,17 @@ function PayrollPage() {
   });
 
   const pay = useMutation({
-    mutationFn: (id: string) => { if (!canApprovePayroll) throw new Error("لا تملك صلاحية تسجيل دفع الرواتب."); return payFn({ data: { id, tenant_id: tenantId! } }); },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ["payroll-runs"] }); toast.success("تم تسجيل الدفع"); },
+    mutationFn: (input: { id: string; payment_method: "cash" | "card" | "transfer"; cash_session_id: string | null; payment_reference: string | null }) => {
+      if (!canApprovePayroll) throw new Error("لا تملك صلاحية تسجيل دفع الرواتب.");
+      return payFn({ data: { ...input, tenant_id: tenantId! } });
+    },
+    onSuccess: (result) => {
+      qc.invalidateQueries({ queryKey: ["payroll-runs"] });
+      setPayingRun(null);
+      setPaymentReference("");
+      setPaymentCashSessionId("");
+      toast.success(result.already_paid ? "تم التحقق من عملية الصرف المسجلة مسبقاً" : "تم تسجيل صرف الرواتب");
+    },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل"),
   });
 
@@ -177,12 +208,19 @@ function PayrollPage() {
                         </Button>
                       </>
                     )}
-                    {r.status === "approved" && canApprovePayroll && <Button size="sm" onClick={() => pay.mutate(r.id)}><DollarSign className="ml-1 h-3 w-3" />تسجيل الدفع</Button>}
+                    {r.status === "approved" && canApprovePayroll && <Button size="sm" onClick={() => { setPayingRun(r); setPaymentMethod(r.branch_id ? "cash" : "transfer"); setPaymentReference(""); setPaymentCashSessionId(""); }}><DollarSign className="ml-1 h-3 w-3" />تسجيل الدفع</Button>}
                     <Button size="sm" variant="ghost" onClick={() => setExpanded(expanded === r.id ? null : r.id)}>
                       {expanded === r.id ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
                     </Button>
                   </div>
                 </div>
+                {r.status === "paid" && (
+                  <div className="mt-2 rounded-md border border-success/20 bg-success/5 p-2 text-xs text-muted-foreground">
+                    {r.payment_method ? (
+                      <>تم الصرف عبر {r.payment_method === "cash" ? "الصندوق النقدي" : r.payment_method === "transfer" ? "تحويل بنكي" : "بطاقة"}{r.payment_reference ? ` — المرجع: ${r.payment_reference}` : ""}</>
+                    ) : "سجل دفع قديم؛ لم تُحفظ فيه طريقة الصرف أو مرجعه."}
+                  </div>
+                )}
                 {r.status === "rejected" && r.rejection_reason && (
                   <div className="mt-2 rounded-md border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive">
                     سبب الرفض: {r.rejection_reason}
@@ -225,6 +263,69 @@ function PayrollPage() {
           ))}
         </div>
       )}
+
+      <Dialog open={!!payingRun} onOpenChange={(v) => { if (!v) { setPayingRun(null); setPaymentReference(""); setPaymentCashSessionId(""); } }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>تسجيل صرف الرواتب</DialogTitle></DialogHeader>
+          <div className="space-y-4">
+            <div className="rounded-md bg-muted/50 p-3 text-sm">
+              <div>الدورة: {payingRun?.period_month}/{payingRun?.period_year}</div>
+              <div className="mt-1 font-bold">صافي المبلغ: {formatMoney(payingRun?.total_net ?? 0)} {tenant?.currency}</div>
+            </div>
+            <div className="space-y-2">
+              <Label>طريقة الصرف</Label>
+              <Select value={paymentMethod} onValueChange={(value: "cash" | "card" | "transfer") => { setPaymentMethod(value); setPaymentCashSessionId(""); setPaymentReference(""); }}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="cash" disabled={!payingRun?.branch_id}>نقداً من الصندوق</SelectItem>
+                  <SelectItem value="transfer">تحويل بنكي</SelectItem>
+                  <SelectItem value="card">بطاقة</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            {paymentMethod === "cash" ? (
+              <div className="space-y-2">
+                <Label>جلسة الصندوق المفتوحة</Label>
+                <Select value={paymentCashSessionId} onValueChange={setPaymentCashSessionId}>
+                  <SelectTrigger><SelectValue placeholder="اختر جلسة الصندوق" /></SelectTrigger>
+                  <SelectContent>
+                    {(paymentCashSessions.data ?? []).map((session) => (
+                      <SelectItem key={session.id} value={session.id}>
+                        {new Date(session.opened_at).toLocaleString("ar")} {session.cashier_id === userId ? "(جلستك)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {paymentCashSessions.isLoading && <p className="text-xs text-muted-foreground">جارٍ تحميل جلسات الصندوق...</p>}
+                {paymentCashSessions.error && <p className="text-xs text-destructive">تعذر تحميل جلسات الصندوق. يمكنك اختيار التحويل البنكي إذا كان الصرف قد تم عبر البنك.</p>}
+                {!paymentCashSessions.isLoading && !paymentCashSessions.error && (paymentCashSessions.data ?? []).length === 0 && (
+                  <p className="text-xs text-destructive">لا توجد جلسة صندوق مفتوحة لهذا الفرع. افتح جلسة أولاً أو اختر طريقة صرف غير نقدية.</p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="payroll-payment-reference">مرجع التحويل أو البطاقة *</Label>
+                <Input id="payroll-payment-reference" value={paymentReference} onChange={(event) => setPaymentReference(event.target.value)} maxLength={120} placeholder="رقم الحوالة أو مرجع العملية" />
+              </div>
+            )}
+            <p className="text-xs text-muted-foreground">سيُسجل المبلغ الصافي كاملاً في معاملة واحدة. الصرف النقدي سيُخصم من الرصيد المتوقع لجلسة الصندوق عند إغلاقها. لا تدعم هذه الشاشة الصرف الجزئي.</p>
+          </div>
+          <DialogFooter>
+            <Button
+              onClick={() => payingRun && pay.mutate({
+                id: payingRun.id,
+                payment_method: paymentMethod,
+                cash_session_id: paymentMethod === "cash" ? paymentCashSessionId || null : null,
+                payment_reference: paymentMethod === "cash" ? null : paymentReference.trim() || null,
+              })}
+              disabled={pay.isPending || (paymentMethod === "cash" ? !paymentCashSessionId : !paymentReference.trim())}
+            >
+              {pay.isPending && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
+              تأكيد الصرف
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!rejecting} onOpenChange={(v) => { if (!v) { setRejecting(null); setRejectReason(""); } }}>
         <DialogContent>
