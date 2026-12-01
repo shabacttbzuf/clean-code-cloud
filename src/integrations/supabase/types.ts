@@ -2035,6 +2035,8 @@ export type Database = {
           branch_id: string
           created_at: string
           id: string
+          idempotency_key: string | null
+          idempotency_hash: string | null
           processed_by: string
           purchase_id: string
           reason: string
@@ -2045,6 +2047,8 @@ export type Database = {
           branch_id: string
           created_at?: string
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           processed_by: string
           purchase_id: string
           reason: string
@@ -2055,6 +2059,8 @@ export type Database = {
           branch_id?: string
           created_at?: string
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           processed_by?: string
           purchase_id?: string
           reason?: string
@@ -2352,6 +2358,8 @@ export type Database = {
           created_at: string
           discount: number
           id: string
+          idempotency_key: string | null
+          idempotency_hash: string | null
           processed_by: string
           reason: string
           refund_method: Database["public"]["Enums"]["payment_method"]
@@ -2367,6 +2375,8 @@ export type Database = {
           created_at?: string
           discount?: number
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           processed_by: string
           reason: string
           refund_method: Database["public"]["Enums"]["payment_method"]
@@ -2382,6 +2392,8 @@ export type Database = {
           created_at?: string
           discount?: number
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           processed_by?: string
           reason?: string
           refund_method?: Database["public"]["Enums"]["payment_method"]
@@ -3081,6 +3093,17 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      create_sale_refund_idempotent: {
+        Args: {
+          _idempotency_key: string
+          _items: Json
+          _reason: string
+          _refund_method: Database["public"]["Enums"]["payment_method"]
+          _sale_id: string
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["sale_refunds"]["Row"]
+      }
       create_sale_refund: {
         Args: {
           _items: Json
@@ -3104,6 +3127,16 @@ export type Database = {
           tenant_id: string
           total: number
         }
+      }
+      create_purchase_return_idempotent: {
+        Args: {
+          _idempotency_key: string
+          _items: Json
+          _purchase_id: string
+          _reason: string
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["purchase_returns"]["Row"]
       }
       create_purchase_return: {
         Args: {
