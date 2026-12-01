@@ -73,9 +73,9 @@ SELECT like(
   'rejected payroll history does not block a corrected generation'
 );
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
-  '%v_existing_created_by IS DISTINCT FROM v_actor_id%',
+SELECT ok(
+  (SELECT position('v_existing_created_by IS DISTINCT FROM v_actor_id' in prosrc) > 0
+   FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
   'same actor retries return the existing run instead of creating duplicates'
 );
 
