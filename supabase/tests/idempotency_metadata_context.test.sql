@@ -9,9 +9,9 @@ SELECT ok(NOT has_table_privilege('anon','private.idempotency_write_contexts','I
 SELECT ok(NOT has_table_privilege('service_role','private.idempotency_write_contexts','INSERT'), 'service role cannot directly forge metadata capabilities');
 
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), true, 'metadata guard runs as a trusted definer');
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), '%txid_current()%', 'metadata guard checks the current transaction');
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), '%pg_backend_pid()%', 'metadata guard checks the current backend');
-SELECT like((SELECT prosrc FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), '%DELETE FROM private.idempotency_write_contexts%', 'metadata guard consumes the one-time capability');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), '%txid_current()%', 'metadata guard checks the current transaction');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), '%pg_backend_pid()%', 'metadata guard checks the current backend');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), '%DELETE FROM private.idempotency_write_contexts%', 'metadata guard consumes the one-time capability');
 SELECT ok((SELECT prosrc NOT LIKE '%current_setting%' FROM pg_proc WHERE oid='private.guard_idempotency_metadata_update()'::regprocedure), 'metadata guard does not trust client-settable custom GUCs');
 
 SELECT ok(
