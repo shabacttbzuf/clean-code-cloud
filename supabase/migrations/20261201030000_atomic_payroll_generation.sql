@@ -46,6 +46,14 @@ DECLARE
   v_attendance record;
   v_existing_created_by uuid;
   v_existing_run_id uuid;
+  v_existing_run_gross numeric;
+  v_existing_run_net numeric;
+  v_existing_run_bonuses numeric;
+  v_existing_run_deductions numeric;
+  v_existing_items_gross numeric;
+  v_existing_items_net numeric;
+  v_existing_items_bonuses numeric;
+  v_existing_items_deductions numeric;
   v_bonus_details jsonb;
   v_deduction_details jsonb;
   v_item_id uuid;
@@ -166,8 +174,8 @@ BEGIN
     hashtextextended(_tenant_id::text || ':' || _year::text || ':' || _month::text, 0)
   );
 
-  SELECT pr.id, pr.created_by
-    INTO v_run_id, v_existing_created_by
+  SELECT pr.id, pr.created_by, pr.total_gross, pr.total_net, pr.total_bonuses, pr.total_deductions
+    INTO v_run_id, v_existing_created_by, v_existing_run_gross, v_existing_run_net, v_existing_run_bonuses, v_existing_run_deductions
   FROM public.payroll_runs pr
   WHERE pr.tenant_id = _tenant_id
     AND pr.branch_id IS NOT DISTINCT FROM _branch_id
@@ -182,11 +190,32 @@ BEGIN
         USING ERRCODE = '23505';
     END IF;
 
-    SELECT count(*)::integer
-      INTO v_employee_count
+    SELECT
+      count(*)::integer,
+      COALESCE(sum(pi.gross), 0),
+      COALESCE(sum(pi.net), 0),
+      COALESCE(sum(pi.bonuses_total), 0),
+      COALESCE(sum(pi.deductions_total), 0)
+    INTO
+      v_employee_count,
+      v_existing_items_gross,
+      v_existing_items_net,
+      v_existing_items_bonuses,
+      v_existing_items_deductions
     FROM public.payroll_items pi
     WHERE pi.tenant_id = _tenant_id
       AND pi.payroll_run_id = v_run_id;
+
+    -- Never report a legacy partial or internally inconsistent run as a
+    -- successful idempotent retry. Preserve it for an audited correction.
+    IF v_employee_count = 0
+       OR v_existing_run_gross IS DISTINCT FROM v_existing_items_gross
+       OR v_existing_run_net IS DISTINCT FROM v_existing_items_net
+       OR v_existing_run_bonuses IS DISTINCT FROM v_existing_items_bonuses
+       OR v_existing_run_deductions IS DISTINCT FROM v_existing_items_deductions THEN
+      RAISE EXCEPTION 'Existing payroll run is incomplete or its stored totals do not reconcile; audited correction is required'
+        USING ERRCODE = '23514';
+    END IF;
 
     RETURN jsonb_build_object(
       'run_id', v_run_id,
