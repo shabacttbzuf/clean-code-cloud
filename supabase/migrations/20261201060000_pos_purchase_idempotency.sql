@@ -377,7 +377,6 @@ SET search_path = pg_catalog, public, private, auth, pg_temp
 AS $function$
 DECLARE
   v_actor_id uuid := auth.uid();
-  v_actor_company_id uuid;
   v_request_hash text;
   v_purchase public.purchases;
 BEGIN
@@ -395,29 +394,9 @@ BEGIN
     RAISE EXCEPTION 'Missing purchase create permission' USING ERRCODE = '42501';
   END IF;
 
-  IF _branch_id IS NOT NULL THEN
-    IF NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id) THEN
-      RAISE EXCEPTION 'Purchase branch is outside the authenticated user scope'
-        USING ERRCODE = '42501';
-    END IF;
-  ELSE
-    SELECT p.company_id INTO v_actor_company_id
-    FROM public.profiles p
-    WHERE p.id = v_actor_id AND p.tenant_id = _tenant_id;
-
-    IF NOT private.is_super_owner(v_actor_id) AND NOT EXISTS (
-      SELECT 1 FROM public.user_roles ur
-      WHERE ur.user_id = v_actor_id
-        AND ur.tenant_id = _tenant_id
-        AND ur.branch_id IS NULL
-        AND (
-          (ur.role = 'owner' AND ur.company_id IS NULL)
-          OR (v_actor_company_id IS NOT NULL AND ur.company_id = v_actor_company_id)
-        )
-    ) THEN
-      RAISE EXCEPTION 'Company-wide purchase is outside the authenticated user scope'
-        USING ERRCODE = '42501';
-    END IF;
+  IF _branch_id IS NULL OR NOT private.can_access_branch(v_actor_id, _tenant_id, _branch_id) THEN
+    RAISE EXCEPTION 'Purchase branch is outside the authenticated user scope'
+      USING ERRCODE = '42501';
   END IF;
 
   v_request_hash := private.purchase_request_hash(
@@ -443,7 +422,7 @@ BEGIN
     RETURN v_purchase;
   END IF;
 
-  IF _branch_id IS NOT NULL AND NOT EXISTS (
+  IF NOT EXISTS (
     SELECT 1 FROM public.branches b
     WHERE b.id = _branch_id AND b.tenant_id = _tenant_id AND b.is_active = true
   ) THEN
