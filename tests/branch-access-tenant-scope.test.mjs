@@ -13,7 +13,7 @@ const pgTap = readFileSync(
 
 test("branch authorization validates tenant ownership before Super Owner and tenant-owner bypasses", () => {
   assert.match(migration, /b\.id = _branch_id[\s\S]*b\.tenant_id = _tenant_id/);
-  assert.match(migration, /_branch_id IS NULL[\s\S]*role = 'owner'/);
+  assert.match(migration, /tenant_owner\.branch_id IS NULL/);
   assert.match(migration, /public\.super_owners/);
 });
 
