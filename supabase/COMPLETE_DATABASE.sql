@@ -21130,6 +21130,7 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
+-- =====================================================================
 
 -- Preserve payroll calculation snapshots when a run is rejected.
 -- Compensation source rows are released for a corrected rerun, but historical
@@ -21176,8 +21177,39 @@ BEGIN
       USING ERRCODE = '55000';
   END IF;
 
-  -- Release the source adjustments for a corrected run. Their original
-  -- amounts/reasons/types/dates are already snapshotted on the retained item.
+  -- Backfill historical items created before the JSON detail columns
+  -- existed. This preserves the exact bonus/deduction evidence before the
+  -- source rows are released for a corrected payroll run.
+  UPDATE public.payroll_items pi
+     SET bonus_details = COALESCE((
+           SELECT jsonb_agg(jsonb_build_object(
+             'id', b.id,
+             'amount', b.amount,
+             'reason', b.reason,
+             'type', b.bonus_type,
+             'applied_date', b.applied_date
+           ) ORDER BY b.id)
+           FROM public.bonuses b
+           WHERE b.payroll_item_id = pi.id
+             AND b.tenant_id = _tenant_id
+         ), '[]'::jsonb),
+         deduction_details = COALESCE((
+           SELECT jsonb_agg(jsonb_build_object(
+             'id', d.id,
+             'amount', d.amount,
+             'reason', d.reason,
+             'type', d.deduction_type,
+             'applied_date', d.applied_date
+           ) ORDER BY d.id)
+           FROM public.deductions d
+           WHERE d.payroll_item_id = pi.id
+             AND d.tenant_id = _tenant_id
+         ), '[]'::jsonb)
+   WHERE pi.payroll_run_id = _run_id
+     AND pi.tenant_id = _tenant_id;
+
+  -- Release the source adjustments for a corrected run. The original
+  -- amounts/reasons/types/dates are now retained on the historical item.
   UPDATE public.bonuses
      SET payroll_item_id = NULL
    WHERE tenant_id = _tenant_id
@@ -21217,5 +21249,6 @@ REVOKE ALL ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) FROM au
 GRANT EXECUTE ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) TO service_role;
 
 COMMIT;
+
 
 -- END MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
