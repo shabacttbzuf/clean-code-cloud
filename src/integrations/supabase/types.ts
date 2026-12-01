@@ -2168,6 +2168,8 @@ export type Database = {
           branch_id: string
           created_at?: string
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           notes?: string | null
           received_at?: string
           reference?: string | null
@@ -2180,6 +2182,8 @@ export type Database = {
         }
         Update: {
           branch_id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           created_at?: string
           id?: string
           notes?: string | null
@@ -2560,6 +2564,8 @@ export type Database = {
           delivery_fee?: number
           id?: string
           invoice_no?: number
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           order_type?: string
           table_id?: string | null
           notes?: string | null
