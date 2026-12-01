@@ -462,6 +462,8 @@ export type Database = {
           created_at?: string
           expected_cash?: number | null
           id?: string
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           notes?: string | null
           opened_at?: string
           opening_balance?: number
@@ -2150,8 +2152,6 @@ export type Database = {
           branch_id: string
           created_at: string
           id: string
-          idempotency_key?: string | null
-          idempotency_hash?: string | null
           idempotency_key: string | null
           idempotency_hash: string | null
           notes: string | null
@@ -2508,8 +2508,6 @@ export type Database = {
           delivery_fee: number
           id: string
           invoice_no: number
-          idempotency_key?: string | null
-          idempotency_hash?: string | null
           idempotency_key: string | null
           idempotency_hash: string | null
           order_type: string
@@ -2536,6 +2534,8 @@ export type Database = {
           delivery_fee?: number
           id?: string
           invoice_no: number
+          idempotency_key?: string | null
+          idempotency_hash?: string | null
           order_type?: string
           table_id?: string | null
           notes?: string | null
