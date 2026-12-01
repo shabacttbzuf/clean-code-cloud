@@ -308,8 +308,9 @@
 
 155. `supabase/migrations/20261201130000_idempotent_supplier_payments.sql`
 156. `supabase/migrations/20261201140000_private_idempotency_implementations.sql`
+157. `supabase/migrations/20261201150000_validate_inventory_quantity_nonnegative.sql`
 
-**الإجمالي: 156 ترحيلاً.**
+**الإجمالي: 157 ترحيلاً.**
 
 ملاحظة مصالحة: ترحيل تحسين سياسات notification_reads طُبق مرة واحدة على الإنتاج بالإصدار `20261130194848`.
 ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق مرة واحدة على الإنتاج بالإصدار `20261130203911`.
