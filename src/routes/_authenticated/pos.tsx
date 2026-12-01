@@ -743,38 +743,8 @@ function POSWorkspace() {
       };
       let { data: sale, error: saleErr } = await (supabase.rpc as any)(idempotentRpc, idempotentArgs);
 
-      // Keep older deployed databases operational during the additive migration rollout.
-      // Once the new RPC exists, every retry is protected by the database key/hash.
       if (isMissingRpc(saleErr)) {
-        const legacyOrder = await (supabase.rpc as any)("create_pos_order", {
-          ...checkoutArgs,
-          ...(selectedPromotionId ? { _promotion_id: selectedPromotionId } : {}),
-        });
-        sale = legacyOrder.data;
-        saleErr = legacyOrder.error;
-      }
-
-      // Very old databases may only have the original takeaway RPC.
-      if (isMissingRpc(saleErr)) {
-        if (selectedPromotionId) {
-          throw new Error("يتطلب تطبيق العروض الترويجية تحديث قاعدة البيانات أولاً؛ لم يتم إصدار الفاتورة دون التحقق من العرض.");
-        }
-        if (orderType !== "takeaway" || deliveryFee > 0) {
-          throw new Error("يتطلب الطلب المحلي والتوصيل تطبيق تحديث قاعدة البيانات أولاً. يمكنك إكمال الطلب السفري حالياً.");
-        }
-        const legacy = await (supabase.rpc as any)("create_sale_with_customer", {
-          _tenant_id: tenantId,
-          _branch_id: branchId,
-          _cashier_id: userId,
-          _session_id: openSession.data.id,
-          _discount: manualDiscount,
-          _customer_id: selectedCustomerId === "none" ? null : selectedCustomerId,
-          _paid_amount: initialPaid,
-          _paid_method: dbMethod,
-          _items: checkoutItems,
-        });
-        sale = legacy.data;
-        saleErr = legacy.error;
+        throw new Error("يتطلب إتمام البيع الآمن تطبيق تحديث قاعدة البيانات الخاص بمنع تكرار الفواتير. لم يتم إنشاء أي فاتورة؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
       }
       if (saleErr) throw saleErr;
       if (!sale) throw new Error("لم يتم إنشاء الفاتورة.");
