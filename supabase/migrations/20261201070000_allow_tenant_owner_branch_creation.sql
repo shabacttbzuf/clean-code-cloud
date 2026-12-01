@@ -77,38 +77,4 @@ end;
 $$;
 
 
--- RLS is a separate gate from the validation trigger. Tenant-wide owners
--- (owner role with company_id NULL) may manage branches in any company
--- belonging to their own tenant; company-scoped managers remain restricted.
-drop policy if exists company_scope_branches_insert on public.branches;
-create policy company_scope_branches_insert on public.branches
-as restrictive for insert to authenticated
-with check (
-  exists (select 1 from public.super_owners so where so.user_id = (select auth.uid()))
-  or private.is_tenant_owner_user((select auth.uid()), tenant_id)
-  or exists (
-    select 1 from public.user_roles ur
-    where ur.user_id = (select auth.uid())
-      and ur.tenant_id = branches.tenant_id
-      and ur.company_id = branches.company_id
-      and ur.role in ('owner','manager')
-  )
-);
-
-drop policy if exists company_scope_branches_update on public.branches;
-create policy company_scope_branches_update on public.branches
-as restrictive for update to authenticated
-using (private.can_access_branch((select auth.uid()), tenant_id, id))
-with check (
-  exists (select 1 from public.super_owners so where so.user_id = (select auth.uid()))
-  or private.is_tenant_owner_user((select auth.uid()), tenant_id)
-  or exists (
-    select 1 from public.user_roles ur
-    where ur.user_id = (select auth.uid())
-      and ur.tenant_id = branches.tenant_id
-      and ur.company_id = branches.company_id
-      and ur.role in ('owner','manager')
-  )
-);
-
 commit;
