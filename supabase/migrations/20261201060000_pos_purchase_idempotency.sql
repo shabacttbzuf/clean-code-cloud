@@ -160,7 +160,7 @@ REVOKE ALL ON FUNCTION private.pos_request_hash(uuid,uuid,uuid,uuid,numeric,uuid
 REVOKE ALL ON FUNCTION private.purchase_request_hash(uuid,uuid,uuid,uuid,text,text,jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent(
+CREATE OR REPLACE FUNCTION private.create_pos_order_idempotent(
   _tenant_id uuid,
   _branch_id uuid,
   _cashier_id uuid,
@@ -259,7 +259,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent(
+CREATE OR REPLACE FUNCTION private.create_pos_order_with_promotion_idempotent(
   _tenant_id uuid,
   _branch_id uuid,
   _cashier_id uuid,
@@ -360,7 +360,7 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent(
+CREATE OR REPLACE FUNCTION private.create_purchase_with_items_idempotent(
   _tenant_id uuid,
   _branch_id uuid,
   _user_id uuid,
@@ -472,6 +472,76 @@ BEGIN
   RETURN v_purchase;
 END;
 $function$;
+
+REVOKE ALL ON FUNCTION private.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION private.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_pos_order_with_promotion_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid,uuid)
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION private.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.create_purchase_with_items_idempotent(uuid,uuid,uuid,uuid,text,text,jsonb,uuid)
+  TO authenticated;
+
+
+-- Public PostgREST entry points are SECURITY INVOKER only. The actual
+-- privileged work stays in the non-exposed private schema, where each
+-- SECURITY DEFINER function validates auth.uid() and the operation scope.
+CREATE OR REPLACE FUNCTION public.create_pos_order_idempotent(
+  _tenant_id uuid, _branch_id uuid, _cashier_id uuid, _session_id uuid,
+  _discount numeric, _customer_id uuid, _paid_amount numeric,
+  _paid_method public.payment_method, _items jsonb, _order_type text,
+  _table_id uuid, _delivery_customer_name text, _delivery_customer_phone text,
+  _delivery_address text, _delivery_fee numeric, _idempotency_key uuid
+)
+RETURNS public.sales
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_pos_order_idempotent(
+    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16
+  );
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_pos_order_with_promotion_idempotent(
+  _tenant_id uuid, _branch_id uuid, _cashier_id uuid, _session_id uuid,
+  _discount numeric, _customer_id uuid, _paid_amount numeric,
+  _paid_method public.payment_method, _items jsonb, _order_type text,
+  _table_id uuid, _delivery_customer_name text, _delivery_customer_phone text,
+  _delivery_address text, _delivery_fee numeric, _promotion_id uuid,
+  _idempotency_key uuid
+)
+RETURNS public.sales
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_pos_order_with_promotion_idempotent(
+    $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17
+  );
+$function$;
+
+CREATE OR REPLACE FUNCTION public.create_purchase_with_items_idempotent(
+  _tenant_id uuid, _branch_id uuid, _user_id uuid, _supplier_id uuid,
+  _reference text, _notes text, _items jsonb, _idempotency_key uuid
+)
+RETURNS public.purchases
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+  SELECT private.create_purchase_with_items_idempotent(
+    $1,$2,$3,$4,$5,$6,$7,$8
+  );
+$function$;
+
+
 
 REVOKE ALL ON FUNCTION public.create_pos_order_idempotent(uuid,uuid,uuid,uuid,numeric,uuid,numeric,public.payment_method,jsonb,text,uuid,text,text,text,numeric,uuid)
   FROM PUBLIC, anon, authenticated, service_role;
