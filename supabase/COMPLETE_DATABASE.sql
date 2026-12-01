@@ -19938,7 +19938,7 @@ COMMIT;
 -- END MIGRATION: 20261201020000_allow_payroll_rerun_after_rejection.sql
 
 -- =====================================================================
--- SOURCE MIGRATION: 20261201030000_allow_tenant_owner_branch_creation.sql
+-- SOURCE MIGRATION: 20261201070000_allow_tenant_owner_branch_creation.sql
 -- =====================================================================
 
 -- Tenant-wide owners can create or move a branch into any company in their tenant.
@@ -20021,4 +20021,4 @@ $$;
 
 commit;
 
--- END MIGRATION: 20261201030000_allow_tenant_owner_branch_creation.sql
+-- END MIGRATION: 20261201070000_allow_tenant_owner_branch_creation.sql
