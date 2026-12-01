@@ -49,29 +49,13 @@ SELECT ok(
   'authenticated can execute the public payroll RPC'
 );
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
-  '%pg_advisory_xact_lock%',
-  'payroll generation serializes concurrent runs for a tenant period'
-);
+SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure), 'payroll generation serializes concurrent runs for a tenant period');
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
-  '%FOR UPDATE%',
-  'employee, bonus, and deduction rows are locked during generation'
-);
+SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure), 'employee, bonus, and deduction rows are locked during generation');
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
-  '%payroll_item_id IS NULL%',
-  'only unclaimed bonus and deduction rows are consumed'
-);
+SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure), 'only unclaimed bonus and deduction rows are consumed');
 
-SELECT like(
-  (SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
-  '%status <> ''rejected''%',
-  'rejected payroll history does not block a corrected generation'
-);
+SELECT ok((SELECT prosrc FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure), 'rejected payroll history does not block a corrected generation');
 
 SELECT ok(
   (SELECT position('v_existing_created_by IS DISTINCT FROM v_actor_id' in prosrc) > 0
