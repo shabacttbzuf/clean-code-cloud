@@ -4,8 +4,9 @@
 
 - Repository: `shabacttbzuf/clean-code-cloud`.
 - Supabase project ref: `elflszuqcznexrepblsz`.
-- The production migration ledger returned 141 entries at the time of inspection.
-- The `main` migration manifest contained 144 source migrations before the pending payroll-generation and financial-history PRs.
+- The production migration ledger currently returns 141 rows, but only 140 distinct normalized migration names.
+- The remote ledger contains a duplicate normalized name `ads_storage_permission_scope` under versions `20261124230539` and `20261129010125`.
+- The `main` migration manifest contains 144 source migrations; the current stacked review branch contains 148 after adding four migrations for payroll atomicity, financial-history guards, POS authorization, and POS/purchase idempotency.
 - The Supabase project currently exposes no database branches; in particular, `copilot-dev` does not exist.
 - No migration was applied to production during this audit. Do not apply the pending migrations to the production branch.
 
@@ -25,6 +26,7 @@ The following existing source files do not have a same-name ledger entry. Their 
 | `secure_leave_decisions_and_deletion` | Current leave transition validation, self-approval prevention, and payroll-linked leave protection routines are present. |
 | `audit_history_permission_reads` | `audit_logs_select` is constrained by the restrictive `audit.view` permission and company boundary policies. |
 | `private_purchase_rpc_wrappers` | Private purchase creation/return routines and public wrappers are present; current function bodies validate purchase/return permissions, branch scope, supplier activity, and numeric inputs. |
+| `allow_payroll_rerun_after_rejection` | This migration exists on `main` but is not in the production ledger; keep it pending with the atomic payroll change and do not replay it on production before staging.
 
 These are catalog-level observations, not proof that every historical statement is byte-for-byte represented by the current source chain. Keep the original remote ledger entries and do not manufacture replacement timestamps.
 
@@ -54,7 +56,7 @@ These migrations are staged in the current review branches and must be tested in
 4. `20261201050000_enforce_pos_sale_create_permission.sql` — enforces `pos.create_sale`, authenticated cashier identity, branch membership, and active branch at the sales insert boundary, including SECURITY DEFINER POS checkout RPCs.
 5. `20261201060000_pos_purchase_idempotency.sql` — stores request keys/fingerprints and makes POS/purchase retries return the original committed record instead of duplicating stock and cash movements.
 
-The full database snapshot includes the repository's local migration chain. It is not a byte-for-byte reconstruction of the production history while the five remote-only source migrations remain unrecovered.
+The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies nine local-only migration names (including the five pending migrations after the stacked PR changes) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
 
 ## Required deployment sequence
 
@@ -62,6 +64,7 @@ The full database snapshot includes the repository's local migration chain. It i
 2. Apply the pending migrations to that branch in timestamp order.
 3. Run a clean migration reset and the full pgTAP suite, then verify payroll generation/retry/rejection, sales/refunds, purchases/returns, stock, and cash-session behavior.
 4. Compare the staged catalog with production and review the five remote-only migration sources.
-5. Only after successful staging verification and explicit production authorization, apply the reviewed migrations to production.
+5. Recover the original source for the five remote-only migrations and reconcile the duplicate `ads_storage_permission_scope` ledger record without deleting or rewriting production history.
+6. Only after successful staging verification and explicit production authorization, apply the reviewed migrations to production.
 
 **Current result:** source and live-schema reconciliation is partially complete; production deployment is intentionally blocked because the required `copilot-dev` branch is not available and the remote-only historical SQL sources have not all been recovered.
