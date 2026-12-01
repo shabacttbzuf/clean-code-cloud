@@ -20614,6 +20614,18 @@ COMMENT ON COLUMN public.purchases.idempotency_key IS
 COMMENT ON COLUMN public.purchases.idempotency_hash IS
   'Canonical SHA-256 request fingerprint used to reject accidental idempotency-key reuse with a different purchase payload.';
 
+CREATE TABLE IF NOT EXISTS private.idempotency_write_contexts (
+  transaction_id bigint NOT NULL,
+  backend_pid integer NOT NULL,
+  actor_id uuid NOT NULL,
+  table_name text NOT NULL,
+  row_id uuid NOT NULL,
+  PRIMARY KEY (transaction_id, backend_pid, table_name, row_id)
+);
+REVOKE ALL ON TABLE private.idempotency_write_contexts FROM PUBLIC, anon, authenticated, service_role;
+COMMENT ON TABLE private.idempotency_write_contexts IS
+  'One-time transaction-local capabilities consumed by idempotency metadata triggers; no API role can read or write this table.';
+
 CREATE OR REPLACE FUNCTION private.guard_idempotency_metadata_update()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -20628,24 +20640,33 @@ BEGIN
     RAISE EXCEPTION 'Authenticated clients cannot set idempotency metadata during insert'
       USING ERRCODE = '42501';
   END IF;
-
   IF NEW.idempotency_key IS NOT DISTINCT FROM OLD.idempotency_key
      AND NEW.idempotency_hash IS NOT DISTINCT FROM OLD.idempotency_hash THEN
     RETURN NEW;
   END IF;
-
-  IF current_setting('app.idempotency_write', true) IS DISTINCT FROM 'true' THEN
-    RAISE EXCEPTION 'Idempotency metadata is immutable outside the transaction wrapper'
-      USING ERRCODE = '42501';
-  END IF;
-
   IF OLD.idempotency_key IS NOT NULL
      OR NEW.idempotency_key IS NULL
      OR NEW.idempotency_hash IS NULL THEN
     RAISE EXCEPTION 'Idempotency metadata can only be initialized once'
       USING ERRCODE = '42501';
   END IF;
-
+  IF NOT EXISTS (
+    SELECT 1 FROM private.idempotency_write_contexts c
+    WHERE c.transaction_id = txid_current()
+      AND c.backend_pid = pg_backend_pid()
+      AND c.actor_id = auth.uid()
+      AND c.table_name = TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME
+      AND c.row_id = NEW.id
+  ) THEN
+    RAISE EXCEPTION 'Idempotency metadata can only be initialized by a trusted transaction wrapper'
+      USING ERRCODE = '42501';
+  END IF;
+  DELETE FROM private.idempotency_write_contexts c
+  WHERE c.transaction_id = txid_current()
+    AND c.backend_pid = pg_backend_pid()
+    AND c.actor_id = auth.uid()
+    AND c.table_name = TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME
+    AND c.row_id = NEW.id;
   RETURN NEW;
 END;
 $function$;
@@ -20827,7 +20848,8 @@ BEGIN
     _delivery_customer_name, _delivery_customer_phone, _delivery_address, _delivery_fee
   );
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.sales', v_sale.id);
 
   UPDATE public.sales s
   SET idempotency_key = _idempotency_key,
@@ -20928,7 +20950,8 @@ BEGIN
     _delivery_fee, _promotion_id
   );
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.sales', v_sale.id);
 
   UPDATE public.sales s
   SET idempotency_key = _idempotency_key,
@@ -21020,7 +21043,8 @@ BEGIN
     _tenant_id, _branch_id, _user_id, _supplier_id, _reference, _notes, _items
   );
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.purchases', v_purchase.id);
 
   UPDATE public.purchases p
   SET idempotency_key = _idempotency_key,
@@ -21257,6 +21281,7 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201090000_idempotent_refunds_and_purchase_returns.sql
+-- =====================================================================
 
 -- Idempotent refund and supplier-return requests. A lost network response
 -- must never turn a retry into a second refund or a second stock deduction.
@@ -21421,7 +21446,8 @@ BEGIN
     _tenant_id, _sale_id, _reason, _refund_method, _items
   );
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.sale_refunds', v_refund.id);
   UPDATE public.sale_refunds r
      SET idempotency_key = _idempotency_key,
          idempotency_hash = v_request_hash
@@ -21511,7 +21537,8 @@ BEGIN
     _tenant_id, _purchase_id, _reason, _items
   );
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.purchase_returns', v_return.id);
   UPDATE public.purchase_returns r
      SET idempotency_key = _idempotency_key,
          idempotency_hash = v_request_hash
@@ -21725,3 +21752,70 @@ COMMIT;
 
 
 -- END MIGRATION: 20261201100000_idempotent_expense_creation.sql
+
+
+-- SOURCE MIGRATION: 20261201100000_secure_idempotency_metadata_context.sql
+-- =====================================================================
+
+-- A client can set arbitrary custom GUCs; never use a GUC as an authorization capability.
+BEGIN;
+CREATE TABLE IF NOT EXISTS private.idempotency_write_contexts (
+  transaction_id bigint NOT NULL,
+  backend_pid integer NOT NULL,
+  actor_id uuid NOT NULL,
+  table_name text NOT NULL,
+  row_id uuid NOT NULL,
+  PRIMARY KEY (transaction_id, backend_pid, table_name, row_id)
+);
+REVOKE ALL ON TABLE private.idempotency_write_contexts FROM PUBLIC, anon, authenticated, service_role;
+COMMENT ON TABLE private.idempotency_write_contexts IS
+  'One-time transaction-local capabilities consumed by idempotency metadata triggers; no API role can read or write this table.';
+CREATE OR REPLACE FUNCTION private.guard_idempotency_metadata_update()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.idempotency_key IS NULL AND NEW.idempotency_hash IS NULL THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Authenticated clients cannot set idempotency metadata during insert'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NEW.idempotency_key IS NOT DISTINCT FROM OLD.idempotency_key
+     AND NEW.idempotency_hash IS NOT DISTINCT FROM OLD.idempotency_hash THEN
+    RETURN NEW;
+  END IF;
+  IF OLD.idempotency_key IS NOT NULL
+     OR NEW.idempotency_key IS NULL
+     OR NEW.idempotency_hash IS NULL THEN
+    RAISE EXCEPTION 'Idempotency metadata can only be initialized once'
+      USING ERRCODE = '42501';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM private.idempotency_write_contexts c
+    WHERE c.transaction_id = txid_current()
+      AND c.backend_pid = pg_backend_pid()
+      AND c.actor_id = auth.uid()
+      AND c.table_name = TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME
+      AND c.row_id = NEW.id
+  ) THEN
+    RAISE EXCEPTION 'Idempotency metadata can only be initialized by a trusted transaction wrapper'
+      USING ERRCODE = '42501';
+  END IF;
+  DELETE FROM private.idempotency_write_contexts c
+  WHERE c.transaction_id = txid_current()
+    AND c.backend_pid = pg_backend_pid()
+    AND c.actor_id = auth.uid()
+    AND c.table_name = TG_TABLE_SCHEMA || '.' || TG_TABLE_NAME
+    AND c.row_id = NEW.id;
+  RETURN NEW;
+END;
+$function$;
+REVOKE ALL ON FUNCTION private.guard_idempotency_metadata_update() FROM PUBLIC, anon, authenticated, service_role;
+COMMIT;
+
+
+-- END MIGRATION: 20261201100000_secure_idempotency_metadata_context.sql
