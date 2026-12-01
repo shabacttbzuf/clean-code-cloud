@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(12);
+SELECT plan(13);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_key' AND data_type='uuid'), 'expenses store UUID idempotency keys');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_hash' AND data_type='text'), 'expenses store request fingerprints');
@@ -20,6 +20,8 @@ SELECT ok(
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_expenses_idempotency_metadata' AND NOT tgisinternal),
   'expense idempotency metadata cannot be forged or changed directly'
 );
+
+SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%INSERT INTO private.idempotency_write_contexts%', 'expense wrapper registers a one-time private metadata write capability');
 
 SELECT * FROM finish();
 ROLLBACK;
