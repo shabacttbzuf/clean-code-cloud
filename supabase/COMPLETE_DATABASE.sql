@@ -20803,8 +20803,6 @@ BEGIN
 
   PERFORM set_config('app.idempotency_write', 'true', true);
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
-
   UPDATE public.sales s
   SET idempotency_key = _idempotency_key,
       idempotency_hash = v_request_hash
@@ -20904,6 +20902,8 @@ BEGIN
     _delivery_fee, _promotion_id
   );
 
+  PERFORM set_config('app.idempotency_write', 'true', true);
+
   UPDATE public.sales s
   SET idempotency_key = _idempotency_key,
       idempotency_hash = v_request_hash
@@ -20960,13 +20960,6 @@ BEGIN
       RAISE EXCEPTION 'Purchase branch is outside the authenticated user scope'
         USING ERRCODE = '42501';
     END IF;
-    IF NOT EXISTS (
-      SELECT 1 FROM public.branches b
-      WHERE b.id = _branch_id AND b.tenant_id = _tenant_id AND b.is_active = true
-    ) THEN
-      RAISE EXCEPTION 'Purchase branch does not exist or is inactive'
-        USING ERRCODE = '23503';
-    END IF;
   ELSE
     SELECT p.company_id INTO v_actor_company_id
     FROM public.profiles p
@@ -21008,6 +21001,14 @@ BEGIN
         USING ERRCODE = '22023';
     END IF;
     RETURN v_purchase;
+  END IF;
+
+  IF _branch_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.branches b
+    WHERE b.id = _branch_id AND b.tenant_id = _tenant_id AND b.is_active = true
+  ) THEN
+    RAISE EXCEPTION 'Purchase branch does not exist or is inactive'
+      USING ERRCODE = '23503';
   END IF;
 
   v_purchase := private.create_purchase_with_items(
