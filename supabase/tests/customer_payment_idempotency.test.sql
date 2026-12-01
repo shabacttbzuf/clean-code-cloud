@@ -11,27 +11,27 @@ SELECT ok(to_regprocedure('private.customer_payment_request_hash(uuid,uuid,uuid,
 SELECT ok(to_regprocedure('private.record_customer_payment(uuid,uuid,numeric,public.payment_method,uuid,text,text,uuid)') IS NOT NULL, 'private customer payment RPC exists');
 SELECT ok(to_regprocedure('public.record_customer_payment(uuid,uuid,numeric,public.payment_method,uuid,text,text,uuid)') IS NOT NULL, 'public customer payment RPC remains available');
 
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='private.record_customer_payment(uuid,uuid,numeric,public.payment_method,uuid,text,text,uuid)'::regprocedure),
   '%pg_advisory_xact_lock%',
   'same-key collections serialize before reading the previous result'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='private.record_customer_payment(uuid,uuid,numeric,public.payment_method,uuid,text,text,uuid)'::regprocedure),
   '%idempotency_hash IS DISTINCT FROM v_request_hash%',
   'same key with a changed payment payload is rejected'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='private.record_customer_payment(uuid,uuid,numeric,public.payment_method,uuid,text,text,uuid)'::regprocedure),
   '%FOR UPDATE%',
   'invoice and existing payment rows are locked during collection'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='private.record_customer_payment(uuid,uuid,numeric,public.payment_method,uuid,text,text,uuid)'::regprocedure),
   '%private.can_access_branch%',
   'customer collection remains restricted to the authorized branch'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='private.record_customer_payment(uuid,uuid,numeric,public.payment_method,uuid,text,text,uuid)'::regprocedure),
   '%customers.manage%',
   'customer collection still requires the customers.manage permission'
