@@ -63,7 +63,7 @@ These migrations are staged in the current review branches and must be tested in
 11. `20261201120000_harden_branch_access_tenant_scope.sql` — verifies branch/tenant ownership and prevents branch-scoped owners or managers from inheriting tenant-wide access.
 12. `20261201130000_idempotent_supplier_payments.sql` — prevents duplicate supplier-payment ledger entries after network retries while enforcing `suppliers.manage`, tenant/branch scope, active supplier status, and cash-session ownership.
 
-The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies twenty local-only migration names, of which twelve are pending changes (the payroll rerun migration plus eleven new stacked migrations) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
+The full database snapshot includes the repository's local migration chain. The local/remote comparison currently identifies twenty local-only migration names, of which thirteen are pending changes (the payroll rerun migration plus twelve new stacked migrations) and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. Twenty older UUID-style migration names match after normalizing underscores and hyphens. This is not a byte-for-byte reconstruction of production history while the five remote-only source migrations remain unrecovered.
 
 ## Required deployment sequence
 
