@@ -66,6 +66,16 @@ These thirteen migrations are staged on `main` and PR #159 and must be tested in
 13. `20261201140000_validate_inventory_quantity_nonnegative.sql` — validates the existing non-negative inventory balance constraint against all rows after production read-only checks found no negative or non-finite balances.
 
 The full database snapshot includes the repository's local migration chain. The production comparison currently identifies ten local-only migration names in `main`, twenty-one local-only names in PR #159 (the ten existing names plus eleven staged migrations), and five remote-only migration names; one additional remote ledger row is a duplicate normalized `ads_storage_permission_scope` name. The remaining 135 normalized migration names match after version-prefix and underscore/hyphen normalization. This is not a byte-for-byte reconstruction of production history while the five remote-only SQL sources remain unrecovered.
+## Read-only production reconciliation findings
+
+The following checks were run against the live production catalog and data using read-only SQL. No rows were modified.
+
+- **Inventory:** 137 inventory balance rows; no negative or non-finite balances; no cross-tenant branch or product references. The sum of inventory transaction quantities matches every current inventory balance (0 mismatches).
+- **Inventory transaction references:** 261 ledger rows (18 purchase receipts, 138 adjustments, 104 sales issues, and 1 refund receipt). All sale, purchase, and refund references match the correct tenant and branch (0 mismatches). Negative quantities on `sale` transactions are the expected stock-out convention, not negative on-hand inventory.
+- **Sales and customer credit:** 43 sales (42 completed, 1 refunded). Three completed mixed/credit sales have 243.00 outstanding; customer collection entries total 100.00, leaving a net receivable of 143.00. These are credit balances, not overpayments or unexplained payment-ledger gaps.
+- **Payroll:** 3 payroll runs, no duplicate non-rejected tenant/branch periods, and no orphan payroll items. The single paid run reconciles exactly. Two approved historical runs do not: one has no payroll items despite stored gross/net totals of 90,000.00; another has 10 items totaling 1,125,000.00 while its run header stores 1,635,000.00 (difference 510,000.00). These records were not changed. The new atomic payroll RPC now fails closed when an existing run has no items or when its stored totals differ from item sums; those historical records require a separate audited correction before they can be treated as reconciled.
+- **Stock invariant:** the live `inventory_quantity_nonnegative` check exists but is not yet validated against all historical rows. The read-only scan found zero invalid balances, so PR #159 adds a migration to validate the constraint without rewriting inventory data.
+
 ## Required deployment sequence
 
 1. Create or restore the intended `copilot-dev` Supabase branch (it is currently absent).
