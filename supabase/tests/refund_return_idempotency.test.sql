@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(18);
+SELECT plan(20);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sale_refunds' AND column_name='idempotency_key' AND data_type='uuid'), 'sale refunds store UUID idempotency keys');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='sale_refunds' AND column_name='idempotency_hash' AND data_type='text'), 'sale refunds store request fingerprints');
@@ -24,6 +24,9 @@ SELECT ok(NOT has_function_privilege('anon','public.create_purchase_return_idemp
 
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_sale_refund_idempotent(uuid,uuid,text,public.payment_method,jsonb,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'refund retries serialize on the request key');
 SELECT like((SELECT prosrc FROM pg_proc WHERE oid='public.create_purchase_return_idempotent(uuid,uuid,text,jsonb,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'supplier-return retries reject key reuse with different payload');
+
+SELECT ok(NOT has_table_privilege('authenticated','private.idempotency_write_contexts','INSERT'), 'authenticated cannot forge refund or return idempotency capabilities');
+SELECT ok(NOT has_table_privilege('authenticated','private.idempotency_write_contexts','SELECT'), 'authenticated cannot inspect private idempotency capabilities');
 
 SELECT * FROM finish();
 ROLLBACK;
