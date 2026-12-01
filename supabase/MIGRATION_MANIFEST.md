@@ -154,9 +154,29 @@
 
 144. `supabase/migrations/20261201020000_allow_payroll_rerun_after_rejection.sql`
 
+145. `supabase/migrations/20261201030000_atomic_payroll_generation.sql`
+
+146. `supabase/migrations/20261201040000_protect_financial_history_from_delete.sql`
+
+147. `supabase/migrations/20261201050000_enforce_pos_sale_create_permission.sql`
+
+148. `supabase/migrations/20261201060000_pos_purchase_idempotency.sql`
+
 145. `supabase/migrations/20261201070000_allow_tenant_owner_branch_creation.sql`
 
-**الإجمالي: 145 ترحيلاً.**
+149. `supabase/migrations/20261201080000_preserve_rejected_payroll_history.sql`
+
+150. `supabase/migrations/20261201090000_idempotent_refunds_and_purchase_returns.sql`
+
+151. `supabase/migrations/20261201100000_idempotent_expense_creation.sql`
+
+152. `supabase/migrations/20261201110000_customer_payment_idempotency_fingerprint.sql`
+
+153. `supabase/migrations/20261201120000_harden_branch_access_tenant_scope.sql`
+
+154. `supabase/migrations/20261201130000_idempotent_supplier_payments.sql`
+
+**الإجمالي: 155 ترحيلاً.**
 
 ملاحظة مصالحة: ترحيل تحسين سياسات notification_reads طُبق مرة واحدة على الإنتاج بالإصدار `20261130194848`.
 ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق مرة واحدة على الإنتاج بالإصدار `20261130203911`.
