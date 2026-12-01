@@ -6,7 +6,7 @@
 - Supabase project ref: `elflszuqcznexrepblsz`.
 - The production migration ledger currently returns 141 rows, but only 140 distinct normalized migration names.
 - The remote ledger contains a duplicate normalized name `ads_storage_permission_scope` under versions `20261124230539` and `20261129010125`.
-- The `main` migration manifest contains 144 source migrations; the current stacked review branch contains 148 after adding four migrations for payroll atomicity, financial-history guards, POS authorization, and POS/purchase idempotency.
+- The `main` migration manifest contains 144 source migrations; PR #158 currently contains 151 after adding seven migrations for payroll atomicity, financial-history guards, POS/purchase/refund/return idempotency, POS authorization, and secure metadata-write contexts. PR #157 separately stages `20261201070000_allow_tenant_owner_branch_creation.sql` and is not part of PR #158.
 - The Supabase project currently exposes no database branches; in particular, `copilot-dev` does not exist.
 - No migration was applied to production during this audit. Do not apply the pending migrations to the production branch.
 
@@ -28,7 +28,7 @@ The following existing source files do not have a same-name ledger entry. Their 
 | `private_purchase_rpc_wrappers` | Private purchase creation/return routines and public wrappers are present; current function bodies validate purchase/return permissions, branch scope, supplier activity, and numeric inputs. |
 | `allow_payroll_rerun_after_rejection` | This migration exists on `main` but is not in the production ledger; keep it pending with the atomic payroll change and do not replay it on production before staging.
 
-These are catalog-level observations, not proof that every historical statement is byte-for-byte represented by the current source chain. Keep the original remote ledger entries and do not manufacture replacement timestamps.
+These are catalog-level observations, not proof that every historical statement is byte-for-byte represented by the current source chain. Keep the original remote ledger entries and do not manufacture replacement timestamps. PR #158 adds seven further local-only migrations listed below; they are pending changes, not production drift to reconcile by replaying.
 
 ## Remote ledger entries with no matching local migration source
 
