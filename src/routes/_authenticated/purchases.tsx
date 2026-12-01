@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { clearIdempotencyKey, getOrCreateIdempotencyKey } from "@/lib/idempotency.mjs";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -247,10 +248,26 @@ function PurchaseReturnDialog({
       })).filter((line) => line.quantity > 0);
       if (items.length === 0) throw new Error("حدد كمية صنف واحد على الأقل");
       if (reason.trim().length < 2) throw new Error("اكتب سبب الإرجاع");
-      const { error } = await supabase.rpc("create_purchase_return", {
-        _tenant_id: tenantId, _purchase_id: purchaseId, _reason: reason.trim(), _items: items,
+      if (!returnUserId) throw new Error("تعذر تحديد المستخدم الحالي.");
+      const returnArgs = {
+        _tenant_id: tenantId,
+        _purchase_id: purchaseId,
+        _reason: reason.trim(),
+        _items: items,
+      };
+      const idempotencyScope = `purchase-return:${tenantId}:${returnUserId}:${purchaseId}`;
+      const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, returnArgs);
+      const { error } = await supabase.rpc("create_purchase_return_idempotent", {
+        ...returnArgs,
+        _idempotency_key: idempotencyKey,
       });
-      if (error) throw error;
+      if (error) {
+        if (error.code === "PGRST202") {
+          throw new Error("يتطلب تسجيل إرجاع المورد تحديث قاعدة البيانات لمنع تكرار خصم المخزون. لم يتم تسجيل أي إرجاع؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
+        }
+        throw error;
+      }
+      clearIdempotencyKey(idempotencyScope, idempotencyKey);
     },
     onSuccess: () => { toast.success("تم تسجيل إرجاع المورد وتحديث المخزون"); onDone(); },
     onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تسجيل الإرجاع"),
@@ -386,20 +403,37 @@ function NewPurchaseDialog({
         if (!Number.isFinite(l.cost_price) || l.cost_price < 0) throw new Error(`سعر غير صالح لـ ${l.name}`);
       }
 
-      const { error } = await supabase.rpc("create_purchase_with_items", {
+      const purchaseItems = cleanLines.map((line) => ({
+        product_id: line.product_id,
+        quantity: line.quantity,
+        cost_price: line.cost_price,
+      }));
+      const purchaseArgs = {
         _tenant_id: tenantId,
         _branch_id: branchId,
         _user_id: userId,
         _supplier_id: supplierId === "none" ? null : supplierId,
         _reference: reference || null,
         _notes: notes || null,
-        _items: cleanLines.map((line) => ({
-          product_id: line.product_id,
-          quantity: line.quantity,
-          cost_price: line.cost_price,
-        })),
+        _items: purchaseItems,
+      };
+      const idempotencyScope = `purchase:${tenantId}:${branchId}:${userId}`;
+      const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, purchaseArgs);
+      const isMissingRpc = (error: { code?: string; message?: string } | null | undefined) =>
+        Boolean(error && (
+          error.code === "PGRST202" ||
+          /could not find the function|function public\.create_purchase_with_items_idempotent.*does not exist/i.test(error.message ?? "")
+        ));
+
+      let { error } = await supabase.rpc("create_purchase_with_items_idempotent", {
+        ...purchaseArgs,
+        _idempotency_key: idempotencyKey,
       });
+      if (isMissingRpc(error)) {
+        throw new Error("يتطلب تسجيل فاتورة الشراء الآمن تطبيق تحديث قاعدة البيانات لمنع تكرار الفواتير. لم يتم تسجيل أي شراء؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
+      }
       if (error) throw error;
+      clearIdempotencyKey(idempotencyScope, idempotencyKey);
     },
     onSuccess: () => {
       toast.success("تم تسجيل الفاتورة");
