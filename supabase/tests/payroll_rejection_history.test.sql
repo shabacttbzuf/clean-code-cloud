@@ -1,27 +1,27 @@
 BEGIN;
 SELECT plan(8);
 
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   '%UPDATE public.payroll_items pi%',
   'rejection backfills retained payroll item snapshots'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   '%bonus_details = COALESCE%',
   'rejection snapshots linked bonus detail rows'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   '%deduction_details = COALESCE%',
   'rejection snapshots linked deduction detail rows'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   '%UPDATE public.bonuses%',
   'rejection releases bonus source rows for a corrected run'
 );
-SELECT like(
+SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   '%UPDATE public.deductions%',
   'rejection releases deduction source rows for a corrected run'
@@ -37,7 +37,7 @@ SELECT ok(
   AND NOT has_function_privilege('anon', 'public.reject_payroll_run(uuid,uuid,text,uuid)', 'EXECUTE'),
   'rejection remains restricted to trusted server execution'
 );
-SELECT like(
+SELECT alike(
   (SELECT proconfig::text FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   '%search_path=pg_catalog, public, pg_temp%',
   'rejection function pins a safe search_path'
