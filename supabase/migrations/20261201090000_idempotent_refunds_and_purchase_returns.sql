@@ -161,7 +161,8 @@ BEGIN
     _tenant_id, _sale_id, _reason, _refund_method, _items
   );
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.sale_refunds', v_refund.id);
   UPDATE public.sale_refunds r
      SET idempotency_key = _idempotency_key,
          idempotency_hash = v_request_hash
@@ -251,7 +252,8 @@ BEGIN
     _tenant_id, _purchase_id, _reason, _items
   );
 
-  PERFORM set_config('app.idempotency_write', 'true', true);
+  INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
+  VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.purchase_returns', v_return.id);
   UPDATE public.purchase_returns r
      SET idempotency_key = _idempotency_key,
          idempotency_hash = v_request_hash
