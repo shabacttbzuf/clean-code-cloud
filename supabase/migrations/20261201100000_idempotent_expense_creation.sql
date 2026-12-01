@@ -143,7 +143,8 @@ BEGIN
       RAISE EXCEPTION 'Expense branch is outside the authenticated user scope'
         USING ERRCODE = '42501';
     END IF;
-  ELSIF NOT private.can_access_creator_company(_tenant_id, v_actor_id) THEN
+  ELSIF NOT private.can_manage_expenses(v_actor_id, _tenant_id)
+     OR NOT private.can_access_creator_company(_tenant_id, v_actor_id) THEN
     RAISE EXCEPTION 'Company-wide expense is outside the authenticated user scope'
       USING ERRCODE = '42501';
   END IF;
