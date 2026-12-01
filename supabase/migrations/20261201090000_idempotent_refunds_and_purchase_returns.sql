@@ -41,11 +41,11 @@ CREATE TRIGGER trg_guard_purchase_returns_idempotency_metadata
 COMMENT ON COLUMN public.sale_refunds.idempotency_key IS
   'Client request key preventing a retry from creating a duplicate refund or restock.';
 COMMENT ON COLUMN public.sale_refunds.idempotency_hash IS
-  'Canonical request fingerprint for safe refund retries.';
+  'Canonical SHA-256 request fingerprint for safe refund retries.';
 COMMENT ON COLUMN public.purchase_returns.idempotency_key IS
   'Client request key preventing a retry from creating a duplicate supplier return or stock deduction.';
 COMMENT ON COLUMN public.purchase_returns.idempotency_hash IS
-  'Canonical request fingerprint for safe supplier-return retries.';
+  'Canonical SHA-256 request fingerprint for safe supplier-return retries.';
 
 CREATE OR REPLACE FUNCTION private.sale_refund_request_hash(
   _tenant_id uuid,
@@ -59,13 +59,13 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = pg_catalog
 AS $function$
-  SELECT md5(jsonb_build_object(
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
     'tenant_id', _tenant_id,
     'sale_id', _sale_id,
     'reason', _reason,
     'refund_method', _refund_method::text,
     'items', _items
-  )::text);
+  )::text, 'UTF8'), 'sha256'), 'hex');
 $function$;
 
 CREATE OR REPLACE FUNCTION private.purchase_return_request_hash(
@@ -79,12 +79,12 @@ LANGUAGE sql
 IMMUTABLE
 SET search_path = pg_catalog
 AS $function$
-  SELECT md5(jsonb_build_object(
+  SELECT pg_catalog.encode(extensions.digest(pg_catalog.convert_to(jsonb_build_object(
     'tenant_id', _tenant_id,
     'purchase_id', _purchase_id,
     'reason', _reason,
     'items', _items
-  )::text);
+  )::text, 'UTF8'), 'sha256'), 'hex');
 $function$;
 
 REVOKE ALL ON FUNCTION private.sale_refund_request_hash(uuid,uuid,text,public.payment_method,jsonb)
