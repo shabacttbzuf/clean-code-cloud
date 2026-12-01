@@ -14,6 +14,7 @@ import { Loader2, Plus, DollarSign } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { formatMoney, formatDate } from "@/lib/format";
+import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotency.mjs";
 
 export const Route = createFileRoute("/_authenticated/expenses")({ component: Page });
 
@@ -82,16 +83,29 @@ function Page() {
       if (!canCreateExpense) throw new Error("لا تملك صلاحية إضافة المصروفات.");
       const amt = Number(amount);
       if (!Number.isFinite(amt) || amt <= 0) throw new Error("مبلغ غير صالح");
-      const { error } = await supabase.from("expenses").insert({
-        tenant_id: tenantId!,
-        user_id: userId!,
-        amount: amt,
-        category_id: categoryId === "none" ? null : categoryId,
-        branch_id: branchId === "none" ? null : branchId,
-        description: description || null,
-        paid_at: paidAt,
+      if (!tenantId || !userId) throw new Error("المؤسسة أو المستخدم غير محدد.");
+      const expenseArgs = {
+        _tenant_id: tenantId,
+        _user_id: userId,
+        _amount: amt,
+        _category_id: categoryId === "none" ? null : categoryId,
+        _branch_id: branchId === "none" ? null : branchId,
+        _description: description || null,
+        _paid_at: paidAt,
+      };
+      const idempotencyScope = `expense:${tenantId}:${userId}`;
+      const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, expenseArgs);
+      const { error } = await supabase.rpc("create_expense_idempotent", {
+        ...expenseArgs,
+        _idempotency_key: idempotencyKey,
       });
-      if (error) throw error;
+      if (error) {
+        if (error.code === "PGRST202") {
+          throw new Error("يتطلب تسجيل المصروف تحديث قاعدة البيانات لمنع تكرار القيود. لم يتم تسجيل المصروف؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
+        }
+        throw error;
+      }
+      clearIdempotencyKey(idempotencyScope, idempotencyKey);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["expenses"] });
