@@ -83,3 +83,15 @@ The production database currently lacks the new entry points required by the lat
 6. Only after successful staging verification and explicit production authorization, apply the reviewed migrations to production.
 
 **Current result:** source and live-schema reconciliation is partially complete; production deployment is intentionally blocked because the required `copilot-dev` branch is not available and the remote-only historical SQL sources have not all been recovered.
+
+## Read-only production data integrity snapshot — 2026-12-02
+
+The following checks were run against the live project using read-only aggregate/catalog queries. No production rows, policies, functions, or migration records were changed.
+
+- Inventory: 137 product/branch balances; zero negative or non-finite quantities; zero orphaned product/branch references. All 137 product/branch balances exactly match the signed sum of their inventory transaction rows (zero mismatched pairs and zero quantity delta). The inventory ledger total is 13,140.000 units. The existing `inventory_quantity_nonnegative` constraint is still `NOT VALID` in production; validation remains pending staging.
+- Sales and collections: 43 sales; zero negative sales/refund/purchase amounts; zero sales overpaid against recorded payments and customer collections; zero refunds exceeding recorded collections. The aggregate remaining customer balance is 143.00.
+- Sales refunds: one refund with one line; no refunded line exceeds the original sold quantity; refund header and line totals match exactly (0.01 total).
+- Purchases: four purchases; all purchase headers match the sum of their item lines (7,704.00 total). There are currently no purchase-return rows, so production data does not yet provide a live purchase-return example to reconcile.
+- Referential checks: zero orphaned inventory rows and zero orphaned inventory-transaction product/branch references.
+
+These results establish that the current stored inventory balances and existing sample financial records reconcile at the time of the check. They do **not** prove that the latest idempotent RPCs are available in production or that end-to-end workflows are live: the runtime compatibility gate above still applies until the pending migration chain is staged and rolled out safely.
