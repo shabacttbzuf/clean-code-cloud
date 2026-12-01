@@ -27,6 +27,7 @@ test("POS checkout uses stable request keys for standard and promotional sales",
 test("purchase submission fails closed until the idempotent database RPC is installed", () => {
   assert.match(purchases, /getOrCreateIdempotencyKey/);
   assert.match(purchases, /create_purchase_with_items_idempotent/);
+  assert.doesNotMatch(purchases, /supabase\.rpc as any/);
   assert.match(purchases, /_idempotency_key: idempotencyKey/);
   assert.match(purchases, /if \(isMissingRpc\(error\)\)[\s\S]*throw new Error/);
   assert.doesNotMatch(purchases, /rpc\("create_purchase_with_items"/);
