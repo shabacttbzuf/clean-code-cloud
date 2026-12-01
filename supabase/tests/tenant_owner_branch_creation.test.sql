@@ -27,12 +27,6 @@ set tenant_id='00000000-0000-0000-0000-000000000311',
     branch_id=null
 where id='00000000-0000-0000-0000-000000000301';
 
-update public.profiles
-set tenant_id='00000000-0000-0000-0000-000000000311',
-    company_id='00000000-0000-0000-0000-000000000321',
-    branch_id='00000000-0000-0000-0000-000000000330'
-where id='00000000-0000-0000-0000-000000000304';
-
 select set_config('request.jwt.claim.sub','00000000-0000-0000-0000-000000000301',true);
 
 insert into public.user_roles(user_id, tenant_id, role, company_id, branch_id)
@@ -40,6 +34,12 @@ values ('00000000-0000-0000-0000-000000000301','00000000-0000-0000-0000-00000000
 
 insert into public.branches(id,tenant_id,company_id,name)
 values ('00000000-0000-0000-0000-000000000330','00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000321','Existing scoped branch');
+
+update public.profiles
+set tenant_id='00000000-0000-0000-0000-000000000311',
+    company_id='00000000-0000-0000-0000-000000000321',
+    branch_id='00000000-0000-0000-0000-000000000330'
+where id='00000000-0000-0000-0000-000000000304';
 
 insert into public.user_roles(user_id, tenant_id, role, company_id, branch_id)
 values
