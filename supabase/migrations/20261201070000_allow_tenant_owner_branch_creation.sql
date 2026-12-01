@@ -57,10 +57,12 @@ AS $function$
         WHERE ur.user_id = _user_id
           AND ur.tenant_id = _tenant_id
           AND (
-            (ur.role IN ('owner','manager','accountant') AND (
-              (ur.company_id IS NOT NULL AND b.company_id = ur.company_id)
-              OR (ur.company_id IS NULL AND b.company_id IS NULL)
-            ))
+            (ur.role IN ('owner','manager','accountant')
+             AND ur.branch_id IS NULL
+             AND (
+               (ur.company_id IS NOT NULL AND b.company_id = ur.company_id)
+               OR (ur.company_id IS NULL AND b.company_id IS NULL)
+             ))
             OR (ur.branch_id = _branch_id AND (ur.company_id IS NULL OR b.company_id = ur.company_id))
           )
       )
@@ -98,8 +100,13 @@ AS $function$
           AND viewer.tenant_id = _tenant_id
           AND viewer.company_id IS NOT NULL
           AND creator_profile.company_id = viewer.company_id
-          AND (creator_profile.branch_id IS NULL
-               OR private.can_access_branch((SELECT auth.uid()), _tenant_id, creator_profile.branch_id))
+          AND (
+            (viewer.branch_id IS NULL AND (
+              creator_profile.branch_id IS NULL
+              OR private.can_access_branch((SELECT auth.uid()), _tenant_id, creator_profile.branch_id)
+            ))
+            OR (viewer.branch_id IS NOT NULL AND creator_profile.branch_id = viewer.branch_id)
+          )
           AND NOT EXISTS (
             SELECT 1 FROM public.user_roles conflicting_role
             LEFT JOIN public.branches conflicting_branch
@@ -126,6 +133,7 @@ AS $function$
           AND viewer.tenant_id = _tenant_id
           AND viewer.company_id IS NOT NULL
           AND creator.user_id = _creator_id
+          AND (viewer.branch_id IS NULL OR creator.branch_id = viewer.branch_id)
           AND NOT EXISTS (
             SELECT 1 FROM public.profiles p
             WHERE p.id = _creator_id AND p.tenant_id = _tenant_id
