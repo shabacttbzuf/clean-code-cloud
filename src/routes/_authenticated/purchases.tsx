@@ -248,10 +248,26 @@ function PurchaseReturnDialog({
       })).filter((line) => line.quantity > 0);
       if (items.length === 0) throw new Error("حدد كمية صنف واحد على الأقل");
       if (reason.trim().length < 2) throw new Error("اكتب سبب الإرجاع");
-      const { error } = await supabase.rpc("create_purchase_return", {
-        _tenant_id: tenantId, _purchase_id: purchaseId, _reason: reason.trim(), _items: items,
+      if (!returnUserId) throw new Error("تعذر تحديد المستخدم الحالي.");
+      const returnArgs = {
+        _tenant_id: tenantId,
+        _purchase_id: purchaseId,
+        _reason: reason.trim(),
+        _items: items,
+      };
+      const idempotencyScope = `purchase-return:${tenantId}:${returnUserId}:${purchaseId}`;
+      const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, returnArgs);
+      const { error } = await supabase.rpc("create_purchase_return_idempotent", {
+        ...returnArgs,
+        _idempotency_key: idempotencyKey,
       });
-      if (error) throw error;
+      if (error) {
+        if (error.code === "PGRST202") {
+          throw new Error("يتطلب تسجيل إرجاع المورد تحديث قاعدة البيانات لمنع تكرار خصم المخزون. لم يتم تسجيل أي إرجاع؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
+        }
+        throw error;
+      }
+      clearIdempotencyKey(idempotencyScope, idempotencyKey);
     },
     onSuccess: () => { toast.success("تم تسجيل إرجاع المورد وتحديث المخزون"); onDone(); },
     onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تسجيل الإرجاع"),
