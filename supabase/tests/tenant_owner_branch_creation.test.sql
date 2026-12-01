@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(6);
+select plan(9);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -77,6 +77,24 @@ select throws_ok(
   'insert into public.branches(id,tenant_id,company_id,name) values (''00000000-0000-0000-0000-000000000334'',''00000000-0000-0000-0000-000000000311'',''00000000-0000-0000-0000-000000000322'',''Branch-scoped owner cannot cross company'')',
   '42501', null,
   'Branch-scoped owner cannot create a branch in another company'
+);
+
+select is(
+  private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000330'),
+  true,
+  'branch-scoped owner can access their assigned branch'
+);
+
+select is(
+  private.can_access_branch(auth.uid(),'00000000-0000-0000-0000-000000000311','00000000-0000-0000-0000-000000000333'),
+  false,
+  'branch-scoped owner cannot access another company branch'
+);
+
+select is(
+  private.can_access_creator_company('00000000-0000-0000-0000-000000000311',auth.uid()),
+  false,
+  'branch-scoped owner is not granted tenant-wide creator-company access'
 );
 
 reset role;
