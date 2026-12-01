@@ -20492,10 +20492,10 @@ SET search_path = pg_catalog, public, private, auth, pg_temp
 AS $function$
 DECLARE
   v_actor_id uuid := auth.uid();
-  v_auth_role text := auth.role();
+  v_jwt_role text := auth.jwt() ->> 'role';
 BEGIN
   IF v_actor_id IS NULL THEN
-    IF v_auth_role = 'service_role' OR session_user IN ('postgres', 'supabase_admin') THEN
+    IF v_jwt_role = 'service_role' OR session_user IN ('postgres', 'supabase_admin') THEN
       RETURN NEW;
     END IF;
     RAISE EXCEPTION 'Authenticated user is required to create a sale'
