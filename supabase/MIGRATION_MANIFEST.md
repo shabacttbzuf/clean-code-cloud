@@ -168,7 +168,7 @@
 
 151. `supabase/migrations/20261201100000_idempotent_expense_creation.sql`
 
-152. `supabase/migrations/20261201100000_idempotent_expense_creation.sql`
+152. `supabase/migrations/20261201110000_secure_idempotency_metadata_context.sql`
 
 **الإجمالي: 152 ترحيلاً.**
 
