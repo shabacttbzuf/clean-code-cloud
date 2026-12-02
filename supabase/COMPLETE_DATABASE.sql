@@ -20432,6 +20432,10 @@ BEGIN
     v_deductions_total := round(v_manual_deductions + v_absence_deduction + v_late_deduction, 2);
     v_gross := round(v_base_earnings + v_bonus_total + v_overtime_amount, 2);
     v_net := round(v_gross - v_deductions_total, 2);
+    IF v_net < 0 THEN
+      RAISE EXCEPTION 'Payroll deductions exceed gross earnings for employee %', v_employee.id
+        USING ERRCODE = '23514';
+    END IF;
 
     INSERT INTO public.payroll_items (
       tenant_id, payroll_run_id, employee_id, base_salary, daily_rate, hourly_rate,
@@ -23319,6 +23323,8 @@ BEGIN
               OR pi.net::text IN ('NaN', 'Infinity', '-Infinity')
               OR pi.bonuses_total::text IN ('NaN', 'Infinity', '-Infinity')
               OR pi.deductions_total::text IN ('NaN', 'Infinity', '-Infinity')
+              OR pi.gross < 0 OR pi.net < 0
+              OR pi.bonuses_total < 0 OR pi.deductions_total < 0
               OR round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
          )::integer
     INTO v_item_count, v_items_gross, v_items_net,
@@ -23330,7 +23336,9 @@ BEGIN
   IF v_run.total_gross::text IN ('NaN', 'Infinity', '-Infinity')
      OR v_run.total_net::text IN ('NaN', 'Infinity', '-Infinity')
      OR v_run.total_bonuses::text IN ('NaN', 'Infinity', '-Infinity')
-     OR v_run.total_deductions::text IN ('NaN', 'Infinity', '-Infinity') THEN
+     OR v_run.total_deductions::text IN ('NaN', 'Infinity', '-Infinity')
+     OR v_run.total_gross < 0 OR v_run.total_net < 0
+     OR v_run.total_bonuses < 0 OR v_run.total_deductions < 0 THEN
     RAISE EXCEPTION 'Payroll run contains a non-finite total'
       USING ERRCODE = '23514';
   END IF;
@@ -23826,7 +23834,9 @@ BEGIN
              round(coalesce(sum(pi.bonuses_total), 0), 2),
              round(coalesce(sum(pi.deductions_total), 0), 2),
              count(*) FILTER (
-               WHERE round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
+               WHERE pi.gross < 0 OR pi.net < 0
+                  OR pi.bonuses_total < 0 OR pi.deductions_total < 0
+                  OR round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
              )::integer
         INTO v_item_count, v_items_gross, v_items_net,
              v_items_bonuses, v_items_deductions, v_invalid_items
