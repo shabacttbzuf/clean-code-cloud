@@ -48,6 +48,7 @@ test("monthly salary calculations deduct half-day attendance proportionally", ()
 
 test("payroll rejects unsupported salary types and negative source amounts", () => {
   assert.match(migration, /v_salary_type NOT IN \('monthly', 'daily', 'hourly'\)/);
+  assert.match(migration, /Payroll deductions exceed gross earnings/);
   assert.match(migration, /v_bonus\.amount < 0/);
   assert.match(migration, /v_deduction\.amount < 0/);
   assert.match(migration, /v_attendance\.hours_worked < 0/);
