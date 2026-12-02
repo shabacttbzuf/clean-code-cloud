@@ -407,7 +407,7 @@ function POSWorkspace() {
   const restaurantTables = useQuery({
     queryKey: ["pos-restaurant-tables", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", branchId],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("restaurant_tables" as any) as any)
+      const { data, error } = await supabase.from("restaurant_tables")
         .select("id,name,capacity,section_name,status,current_sale_id")
         .eq("tenant_id", tenantId!).eq("branch_id", branchId!)
         .eq("status", "active").is("current_sale_id", null).order("name");
