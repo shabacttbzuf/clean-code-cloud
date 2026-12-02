@@ -1168,6 +1168,10 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          payroll_run_id?: string | null
+          payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          cash_session_id?: string | null
+          payment_reference?: string | null
           idempotency_key?: string | null
           idempotency_hash?: string | null
           paid_at?: string
