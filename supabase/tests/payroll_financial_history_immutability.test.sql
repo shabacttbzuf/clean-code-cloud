@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(17);
+SELECT plan(18);
 
 SELECT ok(to_regprocedure('private.guard_payroll_financial_history()') IS NOT NULL, 'payroll financial-history guard exists');
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), true, 'payroll financial-history guard is SECURITY DEFINER');
@@ -20,6 +20,8 @@ SELECT ok((SELECT prosrc LIKE '%Payroll item snapshots cannot be deleted%' FROM 
 SELECT ok((SELECT prosrc LIKE '%auth.role() IS DISTINCT FROM ''service_role''%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'only the trusted service-role rejection flow can backfill item snapshots');
 SELECT ok((SELECT prosrc LIKE '%NEW.payroll_item_id IS NULL%' AND prosrc LIKE '%auth.role() = ''service_role''%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'only service-role rejection can unlink source compensation rows');
 SELECT ok((SELECT prosrc LIKE '%to_jsonb(NEW) - ARRAY[''payroll_item_id'', ''updated_at'']%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'rejection unlink cannot modify bonus or deduction source values');
+
+SELECT ok((SELECT prosrc LIKE '%pi.gross < 0 OR pi.net < 0%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'negative payroll items cannot be approved');
 
 SELECT * FROM finish();
 ROLLBACK;
