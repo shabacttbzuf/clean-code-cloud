@@ -143,16 +143,10 @@ export async function printInvoicePDF(data: InvoiceData) {
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export async function downloadInvoicePDF(data: InvoiceData) {
-  const blob = await generateInvoicePDF(data);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `invoice-${data.invoice_no}.pdf`;
-  a.click();
-  // Browsers may consume the blob asynchronously after the synthetic click.
-  // Keep the object URL alive long enough for the download to start.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+export function downloadInvoicePDF(data: InvoiceData): boolean {
+  // jsPDF's built-in Helvetica font cannot shape Arabic. Use the browser's
+  // print engine, which preserves Arabic shaping and lets the user save as PDF.
+  return printInvoiceHTML(data, "A4", undefined, 1, true);
 }
 
 const paymentAr: Record<string, string> = {
@@ -185,6 +179,7 @@ export function printInvoiceHTML(
   paper: "58mm" | "80mm" | "A4" = "80mm",
   targetWindow?: Window | null,
   copies = 1,
+  autoPrint = false,
 ): boolean {
   const safeCopies = Math.max(1, Math.min(3, Math.floor(Number(copies) || 1)));
   const pageCss =
@@ -308,6 +303,17 @@ export function printInvoiceHTML(
   w.document.open();
   w.document.write(html);
   w.document.close();
+  if (autoPrint) {
+    const triggerPrint = () => w.setTimeout(() => {
+      if (!w.closed) {
+        w.focus();
+        w.print();
+      }
+    }, 150);
+    const fontsReady = w.document.fonts?.ready;
+    if (fontsReady) void fontsReady.then(triggerPrint, triggerPrint);
+    else triggerPrint();
+  }
   return true;
 }
 
