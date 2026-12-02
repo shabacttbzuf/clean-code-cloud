@@ -31,7 +31,9 @@ BEGIN
              round(coalesce(sum(pi.bonuses_total), 0), 2),
              round(coalesce(sum(pi.deductions_total), 0), 2),
              count(*) FILTER (
-               WHERE round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
+               WHERE pi.gross < 0 OR pi.net < 0
+                  OR pi.bonuses_total < 0 OR pi.deductions_total < 0
+                  OR round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
              )::integer
         INTO v_item_count, v_items_gross, v_items_net,
              v_items_bonuses, v_items_deductions, v_invalid_items
