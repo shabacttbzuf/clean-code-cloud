@@ -63,7 +63,7 @@ function CompanyDetailsPage() {
   const platform = useQuery({
     queryKey: ["platform-branding"],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("platform_branding" as any) as any).select("brand_name,phone,promotional_text,website_url,enabled").eq("id", true).maybeSingle();
+      const { data, error } = await supabase.from("platform_branding").select("brand_name,phone,promotional_text,website_url,enabled").eq("id", true).maybeSingle();
       if (error) throw error;
       return data;
     },
