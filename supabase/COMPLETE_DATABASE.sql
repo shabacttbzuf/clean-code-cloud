@@ -20002,6 +20002,7 @@ DECLARE
   v_bonus_total numeric;
   v_manual_deductions numeric;
   v_present_days numeric;
+  v_half_day_absent numeric;
   v_holidays integer;
   v_leave_days integer;
   v_unexcused_absent integer;
@@ -20310,6 +20311,7 @@ BEGIN
     END LOOP;
 
     v_present_days := 0;
+    v_half_day_absent := 0;
     v_holidays := 0;
     v_leave_days := 0;
     v_unexcused_absent := 0;
@@ -20336,6 +20338,7 @@ BEGIN
         v_present_days := v_present_days + 1;
       ELSIF v_attendance.status = 'half_day' THEN
         v_present_days := v_present_days + 0.5;
+        v_half_day_absent := v_half_day_absent + 0.5;
       ELSIF v_attendance.status = 'holiday' THEN
         v_holidays := v_holidays + 1;
       ELSIF v_attendance.status = 'leave' THEN
@@ -20359,7 +20362,7 @@ BEGIN
     END IF;
 
     v_absence_deduction := CASE
-      WHEN v_salary_type = 'monthly' THEN round(v_unexcused_absent * v_daily_rate, 2)
+      WHEN v_salary_type = 'monthly' THEN round((v_unexcused_absent + v_half_day_absent) * v_daily_rate, 2)
       ELSE 0
     END;
     v_late_deduction := CASE
