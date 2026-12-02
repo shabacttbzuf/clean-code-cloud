@@ -97,15 +97,50 @@ function CashSessionsPage() {
         salesCash = (paymentsResult.data ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
       }
 
-      const refundsResult = await supabase
-        .from("sale_refunds")
-        .select("total")
-        .eq("tenant_id", tenantId!)
-        .eq("cash_session_id", closingId.id)
-        .eq("refund_method", "cash");
+      const [refundsResult, supplierPaymentsResult, customerPaymentsResult, payrollRunsResult] = await Promise.all([
+        supabase
+          .from("sale_refunds")
+          .select("total")
+          .eq("tenant_id", tenantId!)
+          .eq("cash_session_id", closingId.id)
+          .eq("refund_method", "cash"),
+        supabase
+          .from("supplier_payments")
+          .select("amount")
+          .eq("tenant_id", tenantId!)
+          .eq("branch_id", closingId.branch_id)
+          .eq("cash_session_id", closingId.id)
+          .eq("payment_method", "cash"),
+        (supabase.from("customer_payments" as any) as any)
+          .select("amount")
+          .eq("tenant_id", tenantId!)
+          .eq("branch_id", closingId.branch_id)
+          .eq("cash_session_id", closingId.id)
+          .eq("method", "cash"),
+        supabase
+          .from("payroll_runs")
+          .select("total_net")
+          .eq("tenant_id", tenantId!)
+          .eq("branch_id", closingId.branch_id)
+          .eq("cash_session_id", closingId.id)
+          .eq("status", "paid")
+          .eq("payment_method", "cash"),
+      ]);
       if (refundsResult.error) throw refundsResult.error;
-      const cashRefunds = (refundsResult.data ?? []).reduce((sum, row) => sum + Number(row.total), 0);
-      return Number(closingId.opening_balance) + salesCash - cashRefunds;
+      if (supplierPaymentsResult.error) throw supplierPaymentsResult.error;
+      if (customerPaymentsResult.error) throw customerPaymentsResult.error;
+      if (payrollRunsResult.error) throw payrollRunsResult.error;
+
+      const sumAmount = (rows: Array<{ amount: number | string }> | null | undefined) =>
+        (rows ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
+      const cashRefunds = sumAmount(refundsResult.data);
+      const supplierCash = sumAmount(supplierPaymentsResult.data);
+      const customerCash = sumAmount(customerPaymentsResult.data);
+      const payrollCash = (payrollRunsResult.data ?? []).reduce((sum, row) => sum + Number(row.total_net), 0);
+
+      // Keep this preview formula aligned with private.close_cash_session:
+      // collections add cash; refunds, supplier payments and payroll disbursements remove it.
+      return Number(closingId.opening_balance) + salesCash - cashRefunds - supplierCash + customerCash - payrollCash;
     },
     enabled: !!closingId,
   });
