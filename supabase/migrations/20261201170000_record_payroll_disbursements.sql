@@ -2,6 +2,68 @@
 -- Cash disbursements are included in cash-session close calculations.
 BEGIN;
 
+-- One authoritative reconciliation check is shared by the RPC and trigger,
+-- preventing both normal and direct status updates from paying corrupt runs.
+CREATE OR REPLACE FUNCTION private.assert_payroll_run_reconciled(
+  _tenant_id uuid,
+  _run_id uuid
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_run public.payroll_runs%rowtype;
+  v_item_count integer;
+  v_items_gross numeric;
+  v_items_net numeric;
+  v_items_bonuses numeric;
+  v_items_deductions numeric;
+  v_invalid_items integer;
+BEGIN
+  SELECT * INTO v_run
+    FROM public.payroll_runs
+   WHERE id = _run_id
+     AND tenant_id = _tenant_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payroll run not found in the requested tenant'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT count(*)::integer,
+         round(coalesce(sum(pi.gross), 0), 2),
+         round(coalesce(sum(pi.net), 0), 2),
+         round(coalesce(sum(pi.bonuses_total), 0), 2),
+         round(coalesce(sum(pi.deductions_total), 0), 2),
+         count(*) FILTER (
+           WHERE round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
+         )::integer
+    INTO v_item_count, v_items_gross, v_items_net,
+         v_items_bonuses, v_items_deductions, v_invalid_items
+  FROM public.payroll_items pi
+  WHERE pi.payroll_run_id = _run_id
+    AND pi.tenant_id = _tenant_id;
+
+  IF v_item_count = 0 THEN
+    RAISE EXCEPTION 'Payroll cannot be paid without employee item snapshots'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_items_gross IS DISTINCT FROM round(v_run.total_gross, 2)
+     OR v_items_net IS DISTINCT FROM round(v_run.total_net, 2)
+     OR v_items_bonuses IS DISTINCT FROM round(v_run.total_bonuses, 2)
+     OR v_items_deductions IS DISTINCT FROM round(v_run.total_deductions, 2)
+     OR v_invalid_items > 0 THEN
+    RAISE EXCEPTION 'Payroll totals must reconcile with employee snapshots before payment'
+      USING ERRCODE = '23514';
+  END IF;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.assert_payroll_run_reconciled(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+
 ALTER TABLE public.payroll_runs
   ADD COLUMN paid_by uuid,
   ADD COLUMN payment_method public.payment_method,
@@ -54,6 +116,7 @@ BEGIN
       RAISE EXCEPTION 'Only an approved payroll run can be paid'
         USING ERRCODE = '55000';
     END IF;
+    PERFORM private.assert_payroll_run_reconciled(NEW.tenant_id, NEW.id);
     IF auth.uid() IS NULL OR NEW.paid_by IS DISTINCT FROM auth.uid() THEN
       RAISE EXCEPTION 'Payroll payment actor must match the authenticated user'
         USING ERRCODE = '42501';
@@ -187,6 +250,7 @@ BEGIN
   IF v_run.status <> 'approved' THEN
     RAISE EXCEPTION 'Only an approved payroll run can be paid' USING ERRCODE = '55000';
   END IF;
+  PERFORM private.assert_payroll_run_reconciled(_tenant_id, _run_id);
   IF v_run.total_net IS NULL OR v_run.total_net <= 0 OR v_run.total_net = 'NaN'::numeric THEN
     RAISE EXCEPTION 'Payroll net amount must be greater than zero' USING ERRCODE = '22023';
   END IF;
