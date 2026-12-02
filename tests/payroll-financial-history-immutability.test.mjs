@@ -7,6 +7,14 @@ const migration = readFileSync(
   "utf8",
 );
 
+test("draft payroll approval is blocked unless item snapshots and all totals reconcile", () => {
+  assert.match(migration, /OLD\.status = 'draft' AND NEW\.status = 'approved'/);
+  assert.match(migration, /Payroll cannot be approved without employee item snapshots/);
+  assert.match(migration, /Payroll totals must match employee item snapshots before approval/);
+  assert.match(migration, /v_items_gross IS DISTINCT FROM round\(NEW\.total_gross, 2\)/);
+  assert.match(migration, /v_items_net IS DISTINCT FROM round\(NEW\.total_net, 2\)/);
+});
+
 test("paid and rejected payroll runs and item snapshots cannot be rewritten or deleted", () => {
   assert.match(migration, /OLD\.status IN \('paid', 'rejected'\)/);
   assert.match(migration, /to_jsonb\(NEW\) - 'updated_at'/);
