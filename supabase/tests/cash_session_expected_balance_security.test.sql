@@ -34,7 +34,7 @@ SELECT ok(
 
 SELECT ok(
   position('private.compute_cash_session_expected_balance(v_session.id)' in pg_get_functiondef('private.close_cash_session(uuid,numeric)'::regprocedure)) > 0,
-  'Cash-session close adds customer cash collections'
+  'Cash-session close uses the shared expected-cash aggregate'
 );
 
 SELECT * FROM finish();
