@@ -38,11 +38,7 @@ import { offlineCacheKey, withOfflineFallback, OFFLINE_INVENTORY_CACHE_MAX_AGE_M
 
 async function recordCampaignEvent(campaignId: string, eventType: "impression" | "click") {
   try {
-    const rpc = supabase.rpc as unknown as (
-      functionName: string,
-      args: { _campaign_id: string; _event_type: "impression" | "click" },
-    ) => PromiseLike<{ error: unknown | null }>;
-    const { error } = await rpc("record_marketing_campaign_event", {
+    const { error } = await supabase.rpc("record_marketing_campaign_event", {
       _campaign_id: campaignId,
       _event_type: eventType,
     });
