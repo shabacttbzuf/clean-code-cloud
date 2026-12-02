@@ -55,6 +55,13 @@ test("payroll rejects unsupported salary types and negative source amounts", () 
   assert.match(migration, /Negative salary or working-time configuration/);
 });
 
+test("approved paid leave is included in daily and hourly payroll earnings", () => {
+  assert.match(migration, /lr\.status = 'approved'/);
+  assert.match(migration, /lt\.is_paid/);
+  assert.match(migration, /v_present_days \+ v_paid_leave_days/);
+  assert.match(migration, /v_paid_leave_days \* v_working_hours_per_day/);
+});
+
 test("attendance statuses and minute/hour inputs are accepted and consumed by payroll", () => {
   const attendance = readFileSync(new URL("../src/routes/_authenticated/hr.attendance.tsx", import.meta.url), "utf8");
   for (const field of ["late_minutes", "early_leave_minutes", "overtime_hours"]) {
