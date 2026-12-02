@@ -135,10 +135,10 @@ function AttendancePage() {
   const printAttendance = () => {
     if (!canPrintAttendance) { toast.error("لا تملك صلاحية طباعة كشف الحضور."); return; }
     const list = rows.data ?? [];
-    const body = list.map((r, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(empName(r.employee_id))}</td><td>${escapeHtml(statusLabels[r.status] ?? r.status)}</td><td>${escapeHtml(r.check_in ? new Date(r.check_in).toLocaleTimeString("ar-YE") : "—")}</td><td>${escapeHtml(r.check_out ? new Date(r.check_out).toLocaleTimeString("ar-YE") : "—")}</td><td>${Number(r.hours_worked).toFixed(2)}</td><td>${escapeHtml(r.notes ?? "")}</td></tr>`).join("");
+    const body = list.map((r, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(empName(r.employee_id))}</td><td>${escapeHtml(statusLabels[r.status] ?? r.status)}</td><td>${escapeHtml(r.check_in ? new Date(r.check_in).toLocaleTimeString("ar-YE") : "—")}</td><td>${escapeHtml(r.check_out ? new Date(r.check_out).toLocaleTimeString("ar-YE") : "—")}</td><td>${Number(r.hours_worked).toFixed(2)}</td><td>${Number(r.late_minutes ?? 0)}</td><td>${Number(r.early_leave_minutes ?? 0)}</td><td>${Number(r.overtime_hours ?? 0).toFixed(2)}</td><td>${escapeHtml(r.notes ?? "")}</td></tr>`).join("");
     const w = window.open("", "_blank", "width=1000,height=800");
     if (!w) { toast.error("اسمح بفتح النوافذ المنبثقة للطباعة"); return; }
-    w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف الحضور</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#172033}header{border-bottom:2px solid #222;padding-bottom:12px;margin-bottom:18px}h1{margin:0 0 6px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #bbb;padding:8px;text-align:right}th{background:#eee}.foot{margin-top:24px;text-align:center;color:#666;font-size:11px}</style></head><body><header><h1>${escapeHtml(tenant?.name ?? "النشاط التجاري")}</h1><b>كشف الحضور والانصراف</b><div>التاريخ: ${escapeHtml(date)}</div></header><table><thead><tr><th>#</th><th>الموظف</th><th>الحالة</th><th>الدخول</th><th>الخروج</th><th>الساعات</th><th>ملاحظات</th></tr></thead><tbody>${body || '<tr><td colspan="7">لا توجد سجلات</td></tr>'}</tbody></table><div class="foot">تم إنشاء الكشف من نظام إدارة الأعمال</div><script>window.onload=()=>window.print()</script></body></html>`);
+    w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف الحضور</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#172033}header{border-bottom:2px solid #222;padding-bottom:12px;margin-bottom:18px}h1{margin:0 0 6px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #bbb;padding:8px;text-align:right}th{background:#eee}.foot{margin-top:24px;text-align:center;color:#666;font-size:11px}</style></head><body><header><h1>${escapeHtml(tenant?.name ?? "النشاط التجاري")}</h1><b>كشف الحضور والانصراف</b><div>التاريخ: ${escapeHtml(date)}</div></header><table><thead><tr><th>#</th><th>الموظف</th><th>الحالة</th><th>الدخول</th><th>الخروج</th><th>الساعات</th><th>التأخير (د)</th><th>الانصراف المبكر (د)</th><th>إضافي (س)</th><th>ملاحظات</th></tr></thead><tbody>${body || '<tr><td colspan="10">لا توجد سجلات</td></tr>'}</tbody></table><div class="foot">تم إنشاء الكشف من نظام إدارة الأعمال</div><script>window.onload=()=>window.print()</script></body></html>`);
     w.document.close();
   };
 
@@ -231,6 +231,9 @@ function AttendancePage() {
                 <th className="p-3 font-medium">دخول</th>
                 <th className="p-3 font-medium">خروج</th>
                 <th className="p-3 font-medium">ساعات</th>
+                <th className="p-3 font-medium">تأخير (د)</th>
+                <th className="p-3 font-medium">انصراف مبكر (د)</th>
+                <th className="p-3 font-medium">إضافي (س)</th>
               </tr>
             </thead>
             <tbody>
@@ -241,6 +244,9 @@ function AttendancePage() {
                   <td className="p-3 text-muted-foreground num">{r.check_in ? new Date(r.check_in).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }) : "—"}</td>
                   <td className="p-3 text-muted-foreground num">{r.check_out ? new Date(r.check_out).toLocaleTimeString("ar-EG", { hour: "2-digit", minute: "2-digit" }) : "—"}</td>
                   <td className="p-3 num font-medium">{Number(r.hours_worked).toFixed(2)}</td>
+                  <td className="p-3 num">{Number(r.late_minutes ?? 0)}</td>
+                  <td className="p-3 num">{Number(r.early_leave_minutes ?? 0)}</td>
+                  <td className="p-3 num">{Number(r.overtime_hours ?? 0).toFixed(2)}</td>
                 </tr>
               ))}
             </tbody>
