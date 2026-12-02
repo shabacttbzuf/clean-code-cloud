@@ -472,7 +472,8 @@ BEGIN
            AND lr.status = 'approved'
            AND v_attendance.date BETWEEN lr.start_date AND lr.end_date
          ORDER BY lr.approved_at DESC NULLS LAST, lr.created_at DESC
-         LIMIT 1;
+         LIMIT 1
+         FOR SHARE OF lr, lt;
         IF FOUND AND v_leave_is_paid IS TRUE THEN
           v_paid_leave_days := v_paid_leave_days + 1;
         ELSE
