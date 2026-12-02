@@ -4076,7 +4076,7 @@ export type Database = {
           _expected_tenant_id: string
           _idempotency_key: string
           _new_status: string
-          _notes: string
+          _notes: string | null
           _order_id: string
         }
         Returns: {
