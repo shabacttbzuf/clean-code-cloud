@@ -101,6 +101,9 @@ export const approvePayroll = createServerFn({ method: "POST" })
         const net = money(item.net);
         const bonuses = money(item.bonuses_total);
         const deductions = money(item.deductions_total);
+        if (gross < 0 || net < 0 || bonuses < 0 || deductions < 0) {
+          throw new Error("لا يمكن اعتماد الرواتب لوجود مبلغ سالب في أحد بنود الموظفين.");
+        }
         if (net !== money(gross - deductions)) {
           throw new Error("يوجد بند راتب لا يتطابق فيه الصافي مع الإجمالي بعد الحسميات.");
         }
