@@ -462,6 +462,10 @@ export type Database = {
           created_at?: string
           expected_cash?: number | null
           id?: string
+          payroll_run_id?: string | null
+          payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          cash_session_id?: string | null
+          payment_reference?: string | null
           idempotency_key?: string | null
           idempotency_hash?: string | null
           notes?: string | null
@@ -1126,6 +1130,10 @@ export type Database = {
           created_at: string
           description: string | null
           id: string
+          payroll_run_id: string | null
+          payment_method: Database["public"]["Enums"]["payment_method"] | null
+          cash_session_id: string | null
+          payment_reference: string | null
           idempotency_key: string | null
           idempotency_hash: string | null
           paid_at: string
@@ -1141,6 +1149,10 @@ export type Database = {
           created_at?: string
           description?: string | null
           id?: string
+          payroll_run_id?: string | null
+          payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          cash_session_id?: string | null
+          payment_reference?: string | null
           idempotency_key?: string | null
           idempotency_hash?: string | null
           paid_at?: string
@@ -1177,6 +1189,20 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "expense_categories"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "expenses_payroll_run_tenant_fkey"
+            columns: ["payroll_run_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "payroll_runs"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "expenses_cash_session_scope_fkey"
+            columns: ["cash_session_id", "tenant_id", "branch_id"]
+            isOneToOne: false
+            referencedRelation: "cash_sessions"
+            referencedColumns: ["id", "tenant_id", "branch_id"]
           },
           {
             foreignKeyName: "expenses_tenant_id_fkey"
