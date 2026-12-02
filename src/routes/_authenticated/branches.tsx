@@ -184,7 +184,7 @@ function BranchesPage() {
                       <Building2 className="h-5 w-5" />
                     </div>
                     <div>
-                      <div className="font-semibold"><Link to="/branches/$branchId" params={{ branchId: b.id }} className="text-primary hover:underline">{b.name}</Link></div>
+                      <div className="font-semibold"><Link to="/branches/$branchId" params={(previous) => ({ ...previous, branchId: b.id })} className="text-primary hover:underline">{b.name}</Link></div>
                       <div className="text-xs text-muted-foreground">{b.currency}</div>
                     </div>
                   </div>
