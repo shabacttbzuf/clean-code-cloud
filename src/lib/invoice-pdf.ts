@@ -131,16 +131,8 @@ export async function generateInvoicePDF(data: InvoiceData): Promise<Blob> {
 }
 
 export async function printInvoicePDF(data: InvoiceData) {
-  const blob = await generateInvoicePDF(data);
-  const url = URL.createObjectURL(blob);
-  const w = window.open(url);
-  if (w) {
-    w.onload = () => {
-      w.focus();
-      w.print();
-    };
-  }
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  const opened = printInvoiceHTML(data, "A4", undefined, 1, true);
+  if (!opened) throw new Error("اسمح بفتح النوافذ المنبثقة لطباعة الفاتورة.");
 }
 
 export function downloadInvoicePDF(data: InvoiceData): boolean {
