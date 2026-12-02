@@ -763,3 +763,17 @@ test("new tenant onboarding creates its default company atomically", () => {
   assert.match(defaultCompanyOnboardingMigration, /UPDATE public\.profiles/);
   assert.match(defaultCompanyOnboardingMigration, /GRANT EXECUTE ON FUNCTION public\.create_tenant_with_owner[^;]+TO authenticated/);
 });
+
+
+const cashPreviewMigration = readFileSync(
+  new URL("../supabase/migrations/20261203020000_cash_session_expected_preview.sql", import.meta.url),
+  "utf8",
+);
+
+test("cash expected preview is permission-scoped and matches the close-session formula", () => {
+  assert.match(cashPreviewMigration, /public\.has_permission\(auth\.uid\(\), v_session\.tenant_id, 'cash\.close'\)/);
+  assert.match(cashPreviewMigration, /private\.can_access_branch\(auth\.uid\(\), v_session\.tenant_id, v_session\.branch_id\)/);
+  assert.match(cashPreviewMigration, /sum\(cp\.amount\)[\s\S]*?\)\s*, 0\)/);
+  assert.match(cashPreviewMigration, /sum\(pr\.total_net\)/);
+  assert.match(cashPreviewMigration, /GRANT EXECUTE ON FUNCTION public\.get_cash_session_expected\(uuid\) TO authenticated/);
+});
