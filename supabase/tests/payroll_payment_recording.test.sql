@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(38);
+SELECT plan(39);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='paid_by' AND data_type='uuid'), 'payroll runs record the authenticated payment actor');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='payment_method' AND udt_name='payment_method'), 'payroll runs record the payment method');
@@ -34,6 +34,7 @@ SELECT ok(NOT has_function_privilege('anon','public.mark_payroll_paid(uuid,uuid,
 
 SELECT ok((SELECT prosrc LIKE '%FOR UPDATE%' FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,public.payment_method,uuid,text)'::regprocedure), 'payroll payment serializes concurrent requests by locking the payroll run');
 SELECT ok((SELECT prosrc LIKE '%already been paid with different payment details%' FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,public.payment_method,uuid,text)'::regprocedure), 'a retry with changed payment details is rejected');
+SELECT ok((SELECT prosrc NOT LIKE '%v_run.paid_by = v_actor%' FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,public.payment_method,uuid,text)'::regprocedure), 'identical authorized retries are idempotent across payment actors');
 SELECT ok((SELECT prosrc LIKE '%can_access_payroll_run_record%' FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,public.payment_method,uuid,text)'::regprocedure), 'payroll payment enforces tenant and branch scope');
 
 SELECT ok((SELECT prosrc LIKE '%private.assert_payroll_run_reconciled(NEW.tenant_id, NEW.id)%' FROM pg_proc WHERE oid='private.guard_payroll_paid_transition()'::regprocedure), 'direct paid transitions require reconciled item snapshots');
