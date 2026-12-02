@@ -3929,6 +3929,10 @@ export type Database = {
         Returns: boolean
       }
       get_super_owner_status: { Args: never; Returns: Json }
+      get_cash_session_expected: {
+        Args: { _session_id: string }
+        Returns: number
+      }
       get_my_permissions: { Args: { _tenant_id: string }; Returns: string[] }
       is_super_owner: { Args: { _user_id: string }; Returns: boolean }
       record_customer_payment: {
