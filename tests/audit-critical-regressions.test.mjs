@@ -34,3 +34,21 @@ test("enterprise record mutations constrain record id and tenant id together", (
   const source = read("src/lib/enterprise.functions.ts");
   assert.ok((source.match(/\.eq\("id", data\.id\)\.eq\("tenant_id", data\.tenant_id\)/g) ?? []).length >= 8);
 });
+
+test("bootstrap owner UI does not embed an initial owner's UUID", () => {
+  const page = read("src/routes/bootstrap-owner.tsx");
+  assert.doesNotMatch(page, /INITIAL_OWNER_ID|bc6e84c8-9f68-473e-b51f-6fef900b779d/);
+  assert.match(page, /INITIAL_SUPER_OWNER_USER_ID/);
+});
+
+test("POS never bypasses the open-session gate while offline after PIN unlock", () => {
+  const page = read("src/routes/_authenticated/pos.tsx");
+  assert.match(page, /if \(!openSession\.data\) \{/);
+  assert.doesNotMatch(page, /!openSession\.data && \(isOnline \|\| !unlocked\)/);
+});
+
+test("kitchen realtime subscriptions use unique channel names per effect instance", () => {
+  const page = read("src/routes/_authenticated/kitchen.tsx");
+  assert.match(page, /kitchen-orders-\$\{tenantId\}-\$\{userId\}-\$\{crypto\.randomUUID\(\)\}/);
+  assert.match(page, /\}, \[tenantId, userId, qc\]\)/);
+});
