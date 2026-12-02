@@ -59,7 +59,7 @@ function TablesPage() {
   const tables = useQuery({
     queryKey: ["restaurant-tables", tenantId, branchId],
     queryFn: async (): Promise<RestaurantTable[]> => {
-      const { data, error } = await (supabase.from("restaurant_tables" as any) as any)
+      const { data, error } = await supabase.from("restaurant_tables")
         .select("id,tenant_id,branch_id,name,capacity,section_name,status,current_sale_id")
         .eq("tenant_id", tenantId!).eq("branch_id", branchId).order("name");
       if (error) throw error;
@@ -80,10 +80,10 @@ function TablesPage() {
       const payload = { tenant_id: tenantId, branch_id: branchId, name: name.trim(), capacity: parsedCapacity, section_name: section.trim() || null, status };
       if (editing) {
         if (editing.current_sale_id) throw new Error("لا يمكن تعديل طاولة مرتبطة بطلب مفتوح");
-        const { error } = await (supabase.from("restaurant_tables" as any) as any).update(payload).eq("id", editing.id);
+        const { error } = await supabase.from("restaurant_tables").update(payload).eq("id", editing.id);
         if (error) throw error;
       } else {
-        const { error } = await (supabase.from("restaurant_tables" as any) as any).insert(payload);
+        const { error } = await supabase.from("restaurant_tables").insert(payload);
         if (error) throw error;
       }
     },
@@ -96,7 +96,7 @@ function TablesPage() {
 
   const release = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase.rpc as any)("close_restaurant_table", { _table_id: id });
+      const { error } = await supabase.rpc("close_restaurant_table", { _table_id: id });
       if (error) throw error;
     },
     onSuccess: () => {
@@ -108,7 +108,7 @@ function TablesPage() {
 
   const remove = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase.from("restaurant_tables" as any) as any).delete().eq("id", id);
+      const { error } = await supabase.from("restaurant_tables").delete().eq("id", id);
       if (error) throw error;
     },
     onSuccess: () => {
