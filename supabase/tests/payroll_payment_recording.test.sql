@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(35);
+SELECT plan(39);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='paid_by' AND data_type='uuid'), 'payroll runs record the authenticated payment actor');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='payment_method' AND udt_name='payment_method'), 'payroll runs record the payment method');
@@ -15,6 +15,10 @@ SELECT ok((SELECT prosrc LIKE '%Payroll totals must reconcile with employee snap
 SELECT ok(to_regprocedure('private.guard_payroll_paid_transition()') IS NOT NULL, 'payroll paid transition guard exists');
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.payroll_runs'::regclass AND tgname='payroll_runs_guard_paid_transition' AND NOT tgisinternal), 'payroll paid transition guard is installed');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='payroll_run_id'), 'payroll disbursements create a linked expense row');
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.expenses'::regclass AND conname='expenses_payroll_run_tenant_fkey'), 'payroll expense link is constrained to the same tenant');
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.expenses'::regclass AND conname='expenses_cash_session_scope_fkey'), 'payroll expense cash session is constrained to the same tenant and branch');
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.expenses'::regclass AND conname='expenses_payroll_payment_details_check'), 'payroll expense payment details must match the payment method');
+SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.expenses'::regclass AND conname='expenses_payment_reference_length'), 'payroll expense payment references are length limited');
 SELECT ok(EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='expenses' AND indexname='expenses_tenant_payroll_run_unique'), 'one expense per payroll run is enforced');
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.expenses'::regclass AND tgname='expenses_zz_guard_payroll_history' AND NOT tgisinternal), 'payroll expense records are immutable');
 SELECT ok((SELECT prosrc LIKE '%INSERT INTO public.expenses%' AND prosrc LIKE '%الرواتب والأجور%' FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,public.payment_method,uuid,text)'::regprocedure), 'payroll payment atomically records the payroll expense');
