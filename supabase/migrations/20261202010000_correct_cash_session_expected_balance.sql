@@ -7,15 +7,29 @@ CREATE OR REPLACE FUNCTION private.compute_cash_session_expected_balance(_sessio
 RETURNS numeric
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, private, pg_temp
+SET search_path = pg_catalog, public, private, auth, pg_temp
 AS $function$
 DECLARE
   v_session public.cash_sessions%rowtype;
   v_expected numeric(12,2);
 BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
   SELECT * INTO v_session FROM public.cash_sessions WHERE id = _session_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Cash session not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT public.has_permission(auth.uid(), v_session.tenant_id, 'cash.close') THEN
+    RAISE EXCEPTION 'Permission denied: cash.close' USING ERRCODE = '42501';
+  END IF;
+  IF NOT private.can_access_branch(auth.uid(), v_session.tenant_id, v_session.branch_id) THEN
+    RAISE EXCEPTION 'Branch access denied' USING ERRCODE = '42501';
+  END IF;
+  IF auth.uid() <> v_session.cashier_id
+     AND NOT private.is_tenant_admin(auth.uid(), v_session.tenant_id) THEN
+    RAISE EXCEPTION 'You cannot inspect this cashier session' USING ERRCODE = '42501';
   END IF;
 
   SELECT round(
