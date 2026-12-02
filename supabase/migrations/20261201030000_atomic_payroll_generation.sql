@@ -90,6 +90,8 @@ DECLARE
   v_manual_deductions numeric;
   v_present_days numeric;
   v_half_day_absent numeric;
+  v_paid_leave_days numeric;
+  v_leave_is_paid boolean;
   v_holidays integer;
   v_leave_days integer;
   v_unexcused_absent integer;
@@ -418,6 +420,7 @@ BEGIN
 
     v_present_days := 0;
     v_half_day_absent := 0;
+    v_paid_leave_days := 0;
     v_holidays := 0;
     v_leave_days := 0;
     v_unexcused_absent := 0;
@@ -427,7 +430,7 @@ BEGIN
     v_worked_hours := 0;
 
     FOR v_attendance IN
-      SELECT a.status, a.hours_worked, a.late_minutes, a.early_leave_minutes, a.overtime_hours
+      SELECT a.date, a.status, a.hours_worked, a.late_minutes, a.early_leave_minutes, a.overtime_hours
       FROM public.attendance a
       WHERE a.tenant_id = _tenant_id
         AND a.employee_id = v_employee.id
@@ -456,7 +459,26 @@ BEGIN
         v_half_day_absent := v_half_day_absent + 0.5;
       ELSIF v_attendance.status IN ('holiday','weekly_holiday','official_holiday') THEN
         v_holidays := v_holidays + 1;
-      ELSIF v_attendance.status IN ('leave','annual_leave','sick_leave','absent_excused') THEN
+      ELSIF v_attendance.status IN ('leave','annual_leave','sick_leave') THEN
+        v_leave_days := v_leave_days + 1;
+        v_leave_is_paid := false;
+        SELECT lt.is_paid INTO v_leave_is_paid
+          FROM public.leave_requests lr
+          JOIN public.leave_types lt
+            ON lt.id = lr.leave_type_id
+           AND lt.tenant_id = lr.tenant_id
+         WHERE lr.tenant_id = _tenant_id
+           AND lr.employee_id = v_employee.id
+           AND lr.status = 'approved'
+           AND v_attendance.date BETWEEN lr.start_date AND lr.end_date
+         ORDER BY lr.approved_at DESC NULLS LAST, lr.created_at DESC
+         LIMIT 1;
+        IF FOUND AND v_leave_is_paid IS TRUE THEN
+          v_paid_leave_days := v_paid_leave_days + 1;
+        ELSE
+          v_unexcused_absent := v_unexcused_absent + 1;
+        END IF;
+      ELSIF v_attendance.status = 'absent_excused' THEN
         v_leave_days := v_leave_days + 1;
       ELSIF v_attendance.status IN ('absent','absent_unexcused','suspended') THEN
         v_unexcused_absent := v_unexcused_absent + 1;
@@ -470,9 +492,9 @@ BEGIN
 
     v_overtime_amount := round(v_overtime_hours * v_hourly_rate * 1.5, 2);
     IF v_salary_type = 'daily' THEN
-      v_base_earnings := v_present_days * v_daily_rate;
+      v_base_earnings := (v_present_days + v_paid_leave_days) * v_daily_rate;
     ELSIF v_salary_type = 'hourly' THEN
-      v_base_earnings := GREATEST(0, v_worked_hours - v_overtime_hours) * v_hourly_rate;
+      v_base_earnings := GREATEST(0, v_worked_hours + (v_paid_leave_days * v_working_hours_per_day) - v_overtime_hours) * v_hourly_rate;
     ELSE
       v_base_earnings := v_base_monthly;
     END IF;
