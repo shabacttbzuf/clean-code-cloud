@@ -19967,6 +19967,10 @@ ALTER TABLE public.attendance
     AND COALESCE(late_minutes, 0) >= 0
     AND COALESCE(early_leave_minutes, 0) >= 0
     AND COALESCE(overtime_hours, 0) >= 0
+    AND COALESCE(hours_worked::text, '0') NOT IN ('NaN', 'Infinity', '-Infinity')
+    AND COALESCE(late_minutes::text, '0') NOT IN ('NaN', 'Infinity', '-Infinity')
+    AND COALESCE(early_leave_minutes::text, '0') NOT IN ('NaN', 'Infinity', '-Infinity')
+    AND COALESCE(overtime_hours::text, '0') NOT IN ('NaN', 'Infinity', '-Infinity')
   ) NOT VALID;
 ALTER TABLE public.attendance
   VALIDATE CONSTRAINT attendance_payroll_inputs_nonnegative_check;
