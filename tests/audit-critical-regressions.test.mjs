@@ -51,3 +51,15 @@ test("payroll rejection revalidates actor permission and company/branch scope", 
   assert.match(migration, /private\.can_access_branch\(_actor_id, _tenant_id, locked_run\.branch_id\)/);
   assert.match(migration, /Company-wide payroll is outside the actor scope/);
 });
+
+
+test("branch and company detail navigation uses TanStack SPA links", () => {
+  const branches = read("src/routes/_authenticated/branches.tsx");
+  const companies = read("src/routes/_authenticated/companies.tsx");
+  const branchDetails = read("src/routes/_authenticated/branches.$branchId.tsx");
+  assert.match(branches, /<Link to="\/branches\/\$branchId"/);
+  assert.match(companies, /<Link to="\/companies\/\$companyId"/);
+  assert.match(branchDetails, /<Link to="\/companies\/\$companyId"/);
+  assert.ok(!branches.includes('<a href='));
+  assert.ok(!companies.includes('<a href='));
+});
