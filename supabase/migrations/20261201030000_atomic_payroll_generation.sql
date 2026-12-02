@@ -46,6 +46,11 @@ DECLARE
   v_attendance record;
   v_existing_created_by uuid;
   v_existing_run_id uuid;
+  v_existing_total_gross numeric;
+  v_existing_total_net numeric;
+  v_existing_total_bonuses numeric;
+  v_existing_total_deductions numeric;
+  v_existing_invalid_items integer;
   v_bonus_details jsonb;
   v_deduction_details jsonb;
   v_item_id uuid;
@@ -182,11 +187,41 @@ BEGIN
         USING ERRCODE = '23505';
     END IF;
 
-    SELECT count(*)::integer
-      INTO v_employee_count
+    SELECT count(*)::integer,
+           round(coalesce(sum(pi.gross), 0), 2),
+           round(coalesce(sum(pi.net), 0), 2),
+           round(coalesce(sum(pi.bonuses_total), 0), 2),
+           round(coalesce(sum(pi.deductions_total), 0), 2),
+           count(*) FILTER (
+             WHERE round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
+           )::integer
+      INTO v_employee_count,
+           v_existing_total_gross,
+           v_existing_total_net,
+           v_existing_total_bonuses,
+           v_existing_total_deductions,
+           v_existing_invalid_items
     FROM public.payroll_items pi
     WHERE pi.tenant_id = _tenant_id
       AND pi.payroll_run_id = v_run_id;
+
+    IF v_employee_count = 0 THEN
+      RAISE EXCEPTION 'Existing payroll cycle % has no employee snapshots; reconcile it before retrying', v_run_id
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF round((SELECT pr.total_gross FROM public.payroll_runs pr WHERE pr.id = v_run_id AND pr.tenant_id = _tenant_id), 2)
+         IS DISTINCT FROM v_existing_total_gross
+       OR round((SELECT pr.total_net FROM public.payroll_runs pr WHERE pr.id = v_run_id AND pr.tenant_id = _tenant_id), 2)
+         IS DISTINCT FROM v_existing_total_net
+       OR round((SELECT pr.total_bonuses FROM public.payroll_runs pr WHERE pr.id = v_run_id AND pr.tenant_id = _tenant_id), 2)
+         IS DISTINCT FROM v_existing_total_bonuses
+       OR round((SELECT pr.total_deductions FROM public.payroll_runs pr WHERE pr.id = v_run_id AND pr.tenant_id = _tenant_id), 2)
+         IS DISTINCT FROM v_existing_total_deductions
+       OR v_existing_invalid_items > 0 THEN
+      RAISE EXCEPTION 'Existing payroll cycle % has inconsistent totals or item calculations; reconcile it before retrying', v_run_id
+        USING ERRCODE = '23514';
+    END IF;
 
     RETURN jsonb_build_object(
       'run_id', v_run_id,
