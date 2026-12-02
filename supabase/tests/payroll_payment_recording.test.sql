@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(39);
+SELECT plan(38);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='paid_by' AND data_type='uuid'), 'payroll runs record the authenticated payment actor');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='payment_method' AND udt_name='payment_method'), 'payroll runs record the payment method');
