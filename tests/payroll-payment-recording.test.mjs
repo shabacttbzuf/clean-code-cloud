@@ -33,6 +33,14 @@ test("payroll disbursement is atomic, branch-bound and included in cash close", 
   assert.match(migration, /Paid payroll history is immutable/);
 });
 
+test("payroll cannot be paid unless all employee snapshots reconcile with run totals", () => {
+  assert.match(migration, /CREATE OR REPLACE FUNCTION private\.assert_payroll_run_reconciled/);
+  assert.match(migration, /Payroll cannot be paid without employee item snapshots/);
+  assert.match(migration, /Payroll totals must reconcile with employee snapshots before payment/);
+  assert.match(migration, /PERFORM private\.assert_payroll_run_reconciled\(NEW\.tenant_id, NEW\.id\)/);
+  assert.match(migration, /PERFORM private\.assert_payroll_run_reconciled\(_tenant_id, _run_id\)/);
+});
+
 test("customer cash collections increase expected cash while supplier and payroll payments reduce it", () => {
   assert.match(migration, /\+ coalesce\(\(SELECT sum\(cp\.amount\) FROM public\.customer_payments cp/);
   assert.match(migration, /- coalesce\(\(SELECT sum\(sp\.amount\) FROM public\.supplier_payments sp/);
