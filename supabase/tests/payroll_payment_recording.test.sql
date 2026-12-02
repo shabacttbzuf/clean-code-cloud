@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(39);
+SELECT plan(40);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='paid_by' AND data_type='uuid'), 'payroll runs record the authenticated payment actor');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='payment_method' AND udt_name='payment_method'), 'payroll runs record the payment method');
@@ -46,6 +46,8 @@ SELECT ok((SELECT prosrc LIKE '%FROM public.payroll_runs pr%' FROM pg_proc WHERE
 SELECT ok((SELECT position('+ coalesce((SELECT sum(cp.amount)' in prosrc) > 0 FROM pg_proc WHERE oid='private.close_cash_session(uuid,numeric)'::regprocedure), 'cash customer collections increase expected cash');
 SELECT ok((SELECT position('- coalesce((SELECT sum(sp.amount)' in prosrc) > 0 FROM pg_proc WHERE oid='private.close_cash_session(uuid,numeric)'::regprocedure), 'cash supplier payments reduce expected cash');
 SELECT ok((SELECT prosrc LIKE '%pr.payment_method = ''cash''%' FROM pg_proc WHERE oid='private.close_cash_session(uuid,numeric)'::regprocedure), 'only cash payroll disbursements reduce expected cash');
+
+SELECT ok((SELECT prosrc LIKE '%pi.gross < 0 OR pi.net < 0%' FROM pg_proc WHERE oid='private.assert_payroll_run_reconciled(uuid,uuid)'::regprocedure), 'negative payroll snapshots cannot be paid');
 
 SELECT * FROM finish();
 ROLLBACK;
