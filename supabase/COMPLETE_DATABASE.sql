@@ -23654,9 +23654,100 @@ COMMENT ON FUNCTION private.guard_payroll_financial_history() IS
 COMMIT;
 
 
--- END MIGRATION: 20261201180000_immutable_payroll_financial_history.sql\n\n\n-- SOURCE MIGRATION: 20261202010000_correct_cash_session_expected_balance.sql\n-- =====================================================================\n\n-- Correct expected drawer cash for customer collections and payroll cash disbursements.
--- This forward-only migration leaves historical closed sessions unchanged.
+-- END MIGRATION: 20261201180000_immutable_payroll_financial_history.sql
+
+
+-- SOURCE MIGRATION: 20261202010000_correct_cash_session_expected_balance.sql
+-- =====================================================================
+
+-- Correct expected drawer cash for customer collections and payroll cash disbursements.
+-- Exposes only an authorized aggregate to the UI; no payment or payroll rows are disclosed.
+-- Historical closed sessions are not rewritten.
 BEGIN;
+
+CREATE OR REPLACE FUNCTION private.compute_cash_session_expected_balance(_session_id uuid)
+RETURNS numeric
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, pg_temp
+AS $function$
+DECLARE
+  v_session public.cash_sessions%rowtype;
+  v_expected numeric(12,2);
+BEGIN
+  SELECT * INTO v_session
+    FROM public.cash_sessions
+   WHERE id = _session_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Cash session not found' USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT round(
+      v_session.opening_balance
+      + coalesce((SELECT sum(p.amount) FROM public.payments p
+        JOIN public.sales s ON s.id = p.sale_id
+        WHERE s.session_id = v_session.id AND s.tenant_id = v_session.tenant_id
+          AND s.status IN ('completed','refunded') AND p.method = 'cash'), 0)
+      - coalesce((SELECT sum(r.total) FROM public.sale_refunds r
+        WHERE r.cash_session_id = v_session.id AND r.tenant_id = v_session.tenant_id
+          AND r.refund_method = 'cash'), 0)
+      - coalesce((SELECT sum(sp.amount) FROM public.supplier_payments sp
+        WHERE sp.cash_session_id = v_session.id AND sp.tenant_id = v_session.tenant_id
+          AND sp.branch_id = v_session.branch_id AND sp.payment_method = 'cash'), 0)
+      - coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
+        WHERE cp.cash_session_id = v_session.id AND cp.tenant_id = v_session.tenant_id
+          AND cp.branch_id = v_session.branch_id AND cp.method = 'cash'), 0)
+      - coalesce((SELECT sum(pr.total_net) FROM public.payroll_runs pr
+        WHERE pr.cash_session_id = v_session.id AND pr.tenant_id = v_session.tenant_id
+          AND pr.branch_id = v_session.branch_id AND pr.status = 'paid'
+          AND pr.payment_method = 'cash'), 0),
+      2
+    ) INTO v_expected;
+
+  RETURN v_expected;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.compute_cash_session_expected_balance(uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE OR REPLACE FUNCTION public.get_cash_session_expected_balance(_session_id uuid)
+RETURNS numeric
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_session public.cash_sessions%rowtype;
+BEGIN
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
+  END IF;
+
+  SELECT * INTO v_session
+    FROM public.cash_sessions
+   WHERE id = _session_id
+   FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Cash session not found' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT public.has_permission(auth.uid(), v_session.tenant_id, 'cash.close') THEN
+    RAISE EXCEPTION 'Permission denied: cash.close' USING ERRCODE = '42501';
+  END IF;
+  IF NOT private.can_access_branch(auth.uid(), v_session.tenant_id, v_session.branch_id) THEN
+    RAISE EXCEPTION 'Branch access denied' USING ERRCODE = '42501';
+  END IF;
+  IF auth.uid() <> v_session.cashier_id
+     AND NOT private.is_tenant_admin(auth.uid(), v_session.tenant_id) THEN
+    RAISE EXCEPTION 'You cannot inspect this cashier session' USING ERRCODE = '42501';
+  END IF;
+
+  RETURN private.compute_cash_session_expected_balance(v_session.id);
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.get_cash_session_expected_balance(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_cash_session_expected_balance(uuid) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.close_cash_session(
   _session_id uuid,
@@ -23699,27 +23790,8 @@ BEGIN
     RAISE EXCEPTION 'You cannot close this cashier session' USING ERRCODE = '42501';
   END IF;
 
-  SELECT round(
-      v_session.opening_balance
-      + coalesce((SELECT sum(p.amount) FROM public.payments p
-        JOIN public.sales s ON s.id = p.sale_id
-        WHERE s.session_id = v_session.id AND s.tenant_id = v_session.tenant_id
-          AND s.status IN ('completed','refunded') AND p.method = 'cash'), 0)
-      - coalesce((SELECT sum(r.total) FROM public.sale_refunds r
-        WHERE r.cash_session_id = v_session.id AND r.tenant_id = v_session.tenant_id
-          AND r.refund_method = 'cash'), 0)
-      - coalesce((SELECT sum(sp.amount) FROM public.supplier_payments sp
-        WHERE sp.cash_session_id = v_session.id AND sp.tenant_id = v_session.tenant_id
-          AND sp.branch_id = v_session.branch_id AND sp.payment_method = 'cash'), 0)
-      + coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
-        WHERE cp.cash_session_id = v_session.id AND cp.tenant_id = v_session.tenant_id
-          AND cp.branch_id = v_session.branch_id AND cp.method = 'cash'), 0)
-      - coalesce((SELECT sum(pr.total_net) FROM public.payroll_runs pr
-        WHERE pr.cash_session_id = v_session.id AND pr.tenant_id = v_session.tenant_id
-          AND pr.branch_id = v_session.branch_id AND pr.status = 'paid'
-          AND pr.payment_method = 'cash'), 0),
-      2
-    ) INTO v_expected;
+  v_expected := private.compute_cash_session_expected_balance(v_session.id);
+
 
   UPDATE public.cash_sessions
      SET status = 'closed',
@@ -23739,5 +23811,6 @@ REVOKE ALL ON FUNCTION public.close_cash_session(uuid,numeric) FROM PUBLIC, anon
 GRANT EXECUTE ON FUNCTION public.close_cash_session(uuid,numeric) TO authenticated, service_role;
 
 COMMIT;
-\n\n-- END MIGRATION: 20261202010000_correct_cash_session_expected_balance.sql
 
+
+-- END MIGRATION: 20261202010000_correct_cash_session_expected_balance.sql
