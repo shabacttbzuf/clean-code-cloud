@@ -30,6 +30,9 @@ test("database payroll generation enforces actor permission and exact company/br
 test("payroll generation is serialized, overlap-safe, and claims bonus/deduction rows once", () => {
   assert.match(migration, /pg_advisory_xact_lock/);
   assert.match(migration, /v_existing_created_by IS DISTINCT FROM v_actor_id/);
+  assert.match(migration, /Existing payroll cycle .* has no employee snapshots/);
+  assert.match(migration, /Existing payroll cycle .* has inconsistent totals or item calculations/);
+  assert.match(migration, /v_existing_invalid_items > 0/);
   assert.match(migration, /FOR UPDATE OF e/);
   assert.match(migration, /FOR UPDATE OF b/);
   assert.match(migration, /FOR UPDATE OF d/);
