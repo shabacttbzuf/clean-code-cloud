@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(16);
+SELECT plan(18);
 
 SELECT ok(
   to_regprocedure('private.run_monthly_payroll(uuid,uuid,integer,integer)') IS NOT NULL,
@@ -90,6 +90,23 @@ SELECT ok(
       AND position('v_attendance.hours_worked < 0' in prosrc) > 0
    FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
   'invalid salary types and negative payroll inputs are rejected'
+);
+
+SELECT ok(
+  (SELECT pg_get_constraintdef(oid) LIKE '%absent_excused%'
+      AND pg_get_constraintdef(oid) LIKE '%weekly_holiday%'
+   FROM pg_constraint
+   WHERE conrelid = 'public.attendance'::regclass
+     AND conname = 'attendance_status_check'),
+  'attendance database constraint accepts every supported manual status'
+);
+
+SELECT ok(
+  (SELECT position('v_total_early_leave_minutes' in prosrc) > 0
+      AND position('early_leave_minutes' in prosrc) > 0
+      AND position('v_total_late_minutes + v_total_early_leave_minutes' in prosrc) > 0
+   FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
+  'payroll deductions include both late arrival and early departure minutes'
 );
 
 SELECT ok(
