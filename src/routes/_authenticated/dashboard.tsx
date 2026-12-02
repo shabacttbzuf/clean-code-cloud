@@ -271,7 +271,7 @@ function Dashboard() {
     // Await the RPC inside an async task so analytics failures never crash the dashboard.
     void (async () => {
       try {
-        const { error } = await (supabase.rpc as any)("record_marketing_campaign_event", {
+        const { error } = await supabase.rpc("record_marketing_campaign_event", {
           _campaign_id: activeCampaign.id,
           _event_type: "impression",
         });
