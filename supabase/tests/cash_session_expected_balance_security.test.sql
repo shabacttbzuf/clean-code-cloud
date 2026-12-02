@@ -33,7 +33,7 @@ SELECT ok(
 );
 
 SELECT ok(
-  position('+ coalesce((SELECT sum(cp.amount)' in pg_get_functiondef('private.close_cash_session(uuid,numeric)'::regprocedure)) > 0,
+  position('private.compute_cash_session_expected_balance(v_session.id)' in pg_get_functiondef('private.close_cash_session(uuid,numeric)'::regprocedure)) > 0,
   'Cash-session close adds customer cash collections'
 );
 
