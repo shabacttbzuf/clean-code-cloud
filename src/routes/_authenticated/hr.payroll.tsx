@@ -333,7 +333,7 @@ function PayrollPage() {
           <div className="space-y-2">
             <Label>سبب الرفض *</Label>
             <Textarea value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} rows={3} placeholder="اذكر سبب الرفض ليتمكن الفريق من التعديل وإعادة الاحتساب" />
-            <p className="text-xs text-muted-foreground">سيتم حذف بنود الدورة وإتاحة المكافآت/الحسميات لإعادة التشغيل.</p>
+            <p className="text-xs text-muted-foreground">سيتم رفض الدورة وإتاحة المكافآت والحسميات لإعادة الاحتساب. راجع سبب الرفض قبل إعادة تشغيلها.</p>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRejecting(null)}>إلغاء</Button>
