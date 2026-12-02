@@ -97,15 +97,32 @@ function CashSessionsPage() {
         salesCash = (paymentsResult.data ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
       }
 
-      const refundsResult = await supabase
-        .from("sale_refunds")
-        .select("total")
-        .eq("tenant_id", tenantId!)
-        .eq("cash_session_id", closingId.id)
-        .eq("refund_method", "cash");
+      const [refundsResult, customerPaymentsResult, supplierPaymentsResult] = await Promise.all([
+        supabase.from("sale_refunds")
+          .select("total")
+          .eq("tenant_id", tenantId!)
+          .eq("cash_session_id", closingId.id)
+          .eq("refund_method", "cash"),
+        supabase.from("customer_payments")
+          .select("amount")
+          .eq("tenant_id", tenantId!)
+          .eq("cash_session_id", closingId.id)
+          .eq("branch_id", closingId.branch_id)
+          .eq("method", "cash"),
+        supabase.from("supplier_payments")
+          .select("amount")
+          .eq("tenant_id", tenantId!)
+          .eq("cash_session_id", closingId.id)
+          .eq("branch_id", closingId.branch_id)
+          .eq("payment_method", "cash"),
+      ]);
       if (refundsResult.error) throw refundsResult.error;
+      if (customerPaymentsResult.error) throw customerPaymentsResult.error;
+      if (supplierPaymentsResult.error) throw supplierPaymentsResult.error;
       const cashRefunds = (refundsResult.data ?? []).reduce((sum, row) => sum + Number(row.total), 0);
-      return Number(closingId.opening_balance) + salesCash - cashRefunds;
+      const customerCash = (customerPaymentsResult.data ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
+      const supplierCash = (supplierPaymentsResult.data ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
+      return Number(closingId.opening_balance) + salesCash + customerCash - cashRefunds - supplierCash;
     },
     enabled: !!closingId,
   });
