@@ -158,7 +158,7 @@ test("initial super-owner UUID allowlist is not embedded in the browser route", 
 
 test("cash session preview reconciles customer collections, supplier payments and payroll with server formula", () => {
   const cashSessions = read("src/routes/_authenticated/cash-sessions.tsx");
-  assert.match(cashSessions, /from\("customer_payments" as any\)/);
+  assert.match(cashSessions, /from\("customer_payments"\)/);
   assert.match(cashSessions, /from\("supplier_payments"\)/);
   assert.match(cashSessions, /from\("payroll_runs"\)/);
   assert.match(cashSessions, /salesCash - cashRefunds - supplierCash \+ customerCash - payrollCash/);
