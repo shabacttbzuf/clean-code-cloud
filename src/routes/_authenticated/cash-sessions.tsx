@@ -133,7 +133,7 @@ function CashSessionsPage() {
 
       const sumAmount = (rows: Array<{ amount: number | string }> | null | undefined) =>
         (rows ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
-      const cashRefunds = sumAmount(refundsResult.data);
+      const cashRefunds = (refundsResult.data ?? []).reduce((sum, row) => sum + Number(row.total), 0);
       const supplierCash = sumAmount(supplierPaymentsResult.data);
       const customerCash = sumAmount(customerPaymentsResult.data);
       const payrollCash = (payrollRunsResult.data ?? []).reduce((sum, row) => sum + Number(row.total_net), 0);
