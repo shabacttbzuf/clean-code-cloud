@@ -203,7 +203,7 @@ function ReportsPage() {
           return query.order("created_at", { ascending: false }).range(pageFrom, pageTo);
         }) : Promise.resolve([]),
         canManageAds ? fetchAllRows((pageFrom, pageTo) => {
-          let query = (supabase as any).from("marketing_campaign_events")
+          let query = supabase.from("marketing_campaign_events")
             .select("campaign_id, event_type, event_day, company_id")
             .eq("tenant_id", tenantId).gte("event_day", from).lte("event_day", to);
           if (companyId !== "all") query = query.eq("company_id", companyId);
@@ -213,7 +213,7 @@ function ReportsPage() {
           return query.range(pageFrom, pageTo);
         }) : Promise.resolve([]),
         canManagePromotions ? fetchAllRows((pageFrom, pageTo) => {
-          let query = (supabase as any).from("promotional_offers")
+          let query = supabase.from("promotional_offers")
             .select("id, name, status, company_id, branch_id")
             .eq("tenant_id", tenantId);
           if (companyId !== "all") query = query.eq("company_id", companyId);
@@ -223,7 +223,7 @@ function ReportsPage() {
           return query.range(pageFrom, pageTo);
         }) : Promise.resolve([]),
         canManagePromotions ? fetchAllRows((pageFrom, pageTo) => {
-          let query = (supabase as any).from("promotion_redemptions")
+          let query = supabase.from("promotion_redemptions")
             .select(canViewFinancialReports ? "promotion_id, discount_amount, branch_id, created_at, company_id" : "promotion_id, branch_id, created_at, company_id")
             .eq("tenant_id", tenantId).gte("created_at", fromDate).lte("created_at", toDate);
           if (companyId !== "all") query = query.eq("company_id", companyId);
