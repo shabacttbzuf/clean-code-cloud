@@ -52,6 +52,8 @@ test("payroll cannot be paid unless all employee snapshots reconcile with run to
   assert.match(migration, /CREATE OR REPLACE FUNCTION private\.assert_payroll_run_reconciled/);
   assert.match(migration, /Payroll cannot be paid without employee item snapshots/);
   assert.match(migration, /Payroll totals must reconcile with employee snapshots before payment/);
+  assert.match(migration, /pi\.gross < 0 OR pi\.net < 0/);
+  assert.match(migration, /v_run\.total_gross < 0 OR v_run\.total_net < 0/);
   assert.match(migration, /PERFORM private\.assert_payroll_run_reconciled\(NEW\.tenant_id, NEW\.id\)/);
   assert.match(migration, /PERFORM private\.assert_payroll_run_reconciled\(_tenant_id, _run_id\)/);
 });
