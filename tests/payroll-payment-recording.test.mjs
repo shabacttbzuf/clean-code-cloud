@@ -41,6 +41,10 @@ test("payroll disbursement creates one immutable expense record", () => {
   assert.match(migration, /CREATE TRIGGER expenses_zz_guard_payroll_history/);
   assert.match(migration, /'expense_id', v_expense_id/);
   assert.match(migration, /ON CONFLICT \(tenant_id, payroll_run_id\)/);
+  assert.match(migration, /expenses_payroll_run_tenant_fkey/);
+  assert.match(migration, /expenses_cash_session_scope_fkey/);
+  assert.match(migration, /expenses_payroll_payment_details_check/);
+  assert.match(migration, /expenses_payment_reference_length/);
 });
 
 test("payroll cannot be paid unless all employee snapshots reconcile with run totals", () => {
