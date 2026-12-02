@@ -23662,7 +23662,7 @@ COMMIT;
 -- =====================================================================
 
 -- Correct expected drawer cash for customer collections and payroll cash disbursements.
--- Exposes only an authorized aggregate to the UI; no payment or payroll rows are disclosed.
+-- The public RPC remains SECURITY INVOKER; only the aggregate implementation is private.
 -- Historical closed sessions are not rewritten.
 BEGIN;
 
@@ -23676,9 +23676,7 @@ DECLARE
   v_session public.cash_sessions%rowtype;
   v_expected numeric(12,2);
 BEGIN
-  SELECT * INTO v_session
-    FROM public.cash_sessions
-   WHERE id = _session_id;
+  SELECT * INTO v_session FROM public.cash_sessions WHERE id = _session_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Cash session not found' USING ERRCODE = 'P0002';
   END IF;
@@ -23695,7 +23693,7 @@ BEGIN
       - coalesce((SELECT sum(sp.amount) FROM public.supplier_payments sp
         WHERE sp.cash_session_id = v_session.id AND sp.tenant_id = v_session.tenant_id
           AND sp.branch_id = v_session.branch_id AND sp.payment_method = 'cash'), 0)
-      + coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
+       + coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
         WHERE cp.cash_session_id = v_session.id AND cp.tenant_id = v_session.tenant_id
           AND cp.branch_id = v_session.branch_id AND cp.method = 'cash'), 0)
       - coalesce((SELECT sum(pr.total_net) FROM public.payroll_runs pr
@@ -23709,13 +23707,13 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION private.compute_cash_session_expected_balance(uuid)
-  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION private.compute_cash_session_expected_balance(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION private.compute_cash_session_expected_balance(uuid) TO authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.get_cash_session_expected_balance(_session_id uuid)
 RETURNS numeric
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = pg_catalog, public, private, auth, pg_temp
 AS $function$
 DECLARE
@@ -23725,10 +23723,7 @@ BEGIN
     RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
   END IF;
 
-  SELECT * INTO v_session
-    FROM public.cash_sessions
-   WHERE id = _session_id
-   FOR SHARE;
+  SELECT * INTO v_session FROM public.cash_sessions WHERE id = _session_id;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'Cash session not found' USING ERRCODE = 'P0002';
   END IF;
@@ -23750,7 +23745,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.get_cash_session_expected_balance(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.get_cash_session_expected_balance(uuid) TO authenticated, service_role;
 
-CREATE OR REPLACE FUNCTION public.close_cash_session(
+CREATE OR REPLACE FUNCTION private.close_cash_session(
   _session_id uuid,
   _closing_balance numeric
 )
@@ -23793,7 +23788,6 @@ BEGIN
 
   v_expected := private.compute_cash_session_expected_balance(v_session.id);
 
-
   UPDATE public.cash_sessions
      SET status = 'closed',
          closing_balance = _closing_balance,
@@ -23807,9 +23801,6 @@ BEGIN
   RETURN v_session;
 END;
 $function$;
-
-REVOKE ALL ON FUNCTION public.close_cash_session(uuid,numeric) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.close_cash_session(uuid,numeric) TO authenticated, service_role;
 
 COMMIT;
 
