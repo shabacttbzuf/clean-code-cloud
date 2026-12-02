@@ -13582,7 +13582,7 @@ BEGIN
     SELECT coalesce(sum(greatest(
       s.total
       - coalesce((SELECT sum(p.amount) FROM public.payments p WHERE p.sale_id=s.id AND p.tenant_id=s.tenant_id),0)
-      + coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp WHERE cp.sale_id=s.id AND cp.tenant_id=s.tenant_id),0)
+      - coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp WHERE cp.sale_id=s.id AND cp.tenant_id=s.tenant_id),0)
       - coalesce((SELECT sum(r.total) FROM public.sale_refunds r WHERE r.sale_id=s.id AND r.tenant_id=s.tenant_id),0),0
     )),0)
     INTO v_customer_debt
@@ -23657,6 +23657,7 @@ COMMIT;
 -- END MIGRATION: 20261201180000_immutable_payroll_financial_history.sql
 
 
+
 -- SOURCE MIGRATION: 20261202010000_correct_cash_session_expected_balance.sql
 -- =====================================================================
 
@@ -23694,7 +23695,7 @@ BEGIN
       - coalesce((SELECT sum(sp.amount) FROM public.supplier_payments sp
         WHERE sp.cash_session_id = v_session.id AND sp.tenant_id = v_session.tenant_id
           AND sp.branch_id = v_session.branch_id AND sp.payment_method = 'cash'), 0)
-      - coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
+      + coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
         WHERE cp.cash_session_id = v_session.id AND cp.tenant_id = v_session.tenant_id
           AND cp.branch_id = v_session.branch_id AND cp.method = 'cash'), 0)
       - coalesce((SELECT sum(pr.total_net) FROM public.payroll_runs pr
