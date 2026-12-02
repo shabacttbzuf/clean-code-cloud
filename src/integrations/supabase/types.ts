@@ -3056,6 +3056,10 @@ export type Database = {
         }
         Returns: number
       }
+      get_cash_session_expected_balance: {
+        Args: { _session_id: string }
+        Returns: number
+      }
       close_cash_session: {
         Args: { _closing_balance: number; _session_id: string }
         Returns: {
