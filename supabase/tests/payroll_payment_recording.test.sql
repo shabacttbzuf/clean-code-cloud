@@ -28,8 +28,8 @@ SELECT ok((SELECT prosrc LIKE '%can_access_payroll_run_record%' FROM pg_proc WHE
 SELECT ok((SELECT prosrc LIKE '%v_session.status <> ''open''%' FROM pg_proc WHERE oid='private.guard_payroll_paid_transition()'::regprocedure), 'cash payroll payments require an open cash session');
 SELECT ok((SELECT position('public.has_permission(auth.uid(), NEW.tenant_id, ''payroll.approve'')' in prosrc) > 0 FROM pg_proc WHERE oid='private.guard_payroll_paid_transition()'::regprocedure), 'direct payroll paid updates still require payroll.approve');
 SELECT ok((SELECT prosrc LIKE '%OLD.status = ''paid''%' FROM pg_proc WHERE oid='private.guard_payroll_paid_transition()'::regprocedure), 'paid payroll payment details cannot be rewritten');
-SELECT ok((SELECT prosrc LIKE '%FROM public.payroll_runs pr%' FROM pg_proc WHERE oid='private.close_cash_session(uuid,numeric)'::regprocedure), 'cash-session close includes payroll cash disbursements');
-SELECT ok((SELECT prosrc LIKE '%pr.payment_method = ''cash''%' FROM pg_proc WHERE oid='private.close_cash_session(uuid,numeric)'::regprocedure), 'only cash payroll disbursements reduce expected cash');
+SELECT ok((SELECT prosrc LIKE '%FROM public.payroll_runs pr%' FROM pg_proc WHERE oid='private.compute_cash_session_expected_balance(uuid)'::regprocedure), 'cash-session aggregate includes payroll cash disbursements');
+SELECT ok((SELECT prosrc LIKE '%pr.payment_method = ''cash''%' FROM pg_proc WHERE oid='private.compute_cash_session_expected_balance(uuid)'::regprocedure), 'only cash payroll disbursements reduce expected cash');
 
 SELECT * FROM finish();
 ROLLBACK;

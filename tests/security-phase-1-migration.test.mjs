@@ -680,12 +680,9 @@ test("POS requires an editable invoice review before atomic checkout", () => {
   assert.match(posSource, /aria-label="حذف الصنف"/);
 });
 
-test("cash session preview matches the database cash-payment and refund calculation", () => {
-  assert.match(cashSessionsSource, /\.from\("payments"\)/);
-  assert.match(cashSessionsSource, /\.eq\("method", "cash"\)/);
-  assert.match(cashSessionsSource, /\.from\("sale_refunds"\)/);
-  assert.match(cashSessionsSource, /\.eq\("refund_method", "cash"\)/);
-  assert.match(cashSessionsSource, /opening_balance\) \+ salesCash - cashRefunds/);
+test("cash session preview uses the authorized aggregate RPC shared with database close", () => {
+  assert.match(cashSessionsSource, /rpc\("get_cash_session_expected_balance"/);
+  assert.doesNotMatch(cashSessionsSource, /\.from\("(payments|sale_refunds|customer_payments|supplier_payments|payroll_runs)"\)/);
 });
 test("POS catalog displays images and blocks products without branch stock", () => {
   assert.match(posSource, /pos-inventory/);

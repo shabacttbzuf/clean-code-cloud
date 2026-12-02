@@ -131,14 +131,14 @@ function KitchenPage() {
 
   useEffect(() => {
     if (!tenantId) return;
-    const channel = supabase.channel(`kitchen-orders-${tenantId}`)
+    const channel = supabase.channel(`kitchen-orders-${tenantId}-${userId}-${crypto.randomUUID()}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "kitchen_orders", filter: `tenant_id=eq.${tenantId}` }, () => {
         void qc.invalidateQueries({ queryKey: ["kitchen-queue", tenantId] });
         void qc.invalidateQueries({ queryKey: ["kitchen-daily-metrics", tenantId] });
       })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
-  }, [tenantId, qc]);
+  }, [tenantId, userId, qc]);
 
   useEffect(() => {
     const refreshAfterSync = () => {

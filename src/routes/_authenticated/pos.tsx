@@ -958,7 +958,7 @@ function POSWorkspace() {
     );
   }
 
-  if (!openSession.data && (isOnline || !unlocked)) {
+  if (!openSession.data) {
     return (
       <div className="space-y-4">
         <PageHeader title="نقطة البيع" subtitle="افتح وردية للبدء بالبيع" />

@@ -30,6 +30,7 @@ function localDateKey(date: Date) {
 function ReportsPage() {
   const navigate = useNavigate();
   const { tenantId, tenant, userId, membership, isSuperOwner } = useActiveTenant();
+  const isTenantOwner = membership?.role === "owner";
   const permissionsQuery = useQuery({
     queryKey: ["reports-permissions", tenantId, userId],
     queryFn: async () => {
@@ -65,12 +66,12 @@ function ReportsPage() {
   const [companyId, setCompanyId] = useState(membership?.company_id ?? "all");
   const [branchId, setBranchId] = useState("all");
   const companiesQuery = useQuery<Array<{ id: string; name: string }>>({
-    queryKey: ["report-companies", tenantId, userId, isSuperOwner, membership?.company_id],
+    queryKey: ["report-companies", tenantId, userId, isSuperOwner, isTenantOwner, membership?.company_id],
     queryFn: async () => {
       if (!tenantId) return [];
       let query = supabase.from("companies").select("id,name").eq("tenant_id", tenantId).order("name");
       if (!isSuperOwner && membership?.company_id) query = query.eq("id", membership.company_id);
-      else if (!isSuperOwner) return [];
+      else if (!isSuperOwner && !isTenantOwner) return [];
       const { data, error } = await query;
       if (error) throw error;
       return data ?? [];
@@ -80,9 +81,9 @@ function ReportsPage() {
   useEffect(() => {
     if (!isSuperOwner && membership?.company_id && companyId !== membership.company_id) setCompanyId(membership.company_id);
   }, [isSuperOwner, membership?.company_id, companyId]);
-  const branchesQuery = useQuery<Array<{ id: string; name: string }>>({ queryKey: ["report-branches", tenantId, userId, companyId, membership?.company_id, membership?.branch_id, isSuperOwner],
+  const branchesQuery = useQuery<Array<{ id: string; name: string }>>({ queryKey: ["report-branches", tenantId, userId, companyId, membership?.company_id, membership?.branch_id, isSuperOwner, isTenantOwner],
     queryFn: async () => {
-      if (!isSuperOwner && !membership?.branch_id && !membership?.company_id) return [];
+      if (!isSuperOwner && !isTenantOwner && !membership?.branch_id && !membership?.company_id) return [];
       let query = supabase.from("branches").select("id,name").eq("tenant_id", tenantId!).order("name");
       if (!isSuperOwner && membership?.branch_id) query = query.eq("id", membership.branch_id);
       else if (companyId !== "all") query = query.eq("company_id", companyId);

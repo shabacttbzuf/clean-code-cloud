@@ -1,4 +1,5 @@
 import { formatMoney, formatDateTime } from "./format";
+import { isSafeHttpUrl } from "./safe-url";
 
 export type InvoiceData = {
   invoice_no: number;
@@ -131,28 +132,14 @@ export async function generateInvoicePDF(data: InvoiceData): Promise<Blob> {
 }
 
 export async function printInvoicePDF(data: InvoiceData) {
-  const blob = await generateInvoicePDF(data);
-  const url = URL.createObjectURL(blob);
-  const w = window.open(url);
-  if (w) {
-    w.onload = () => {
-      w.focus();
-      w.print();
-    };
-  }
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  const opened = printInvoiceHTML(data, "A4", undefined, 1, true);
+  if (!opened) throw new Error("اسمح بفتح النوافذ المنبثقة لطباعة الفاتورة.");
 }
 
-export async function downloadInvoicePDF(data: InvoiceData) {
-  const blob = await generateInvoicePDF(data);
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `invoice-${data.invoice_no}.pdf`;
-  a.click();
-  // Browsers may consume the blob asynchronously after the synthetic click.
-  // Keep the object URL alive long enough for the download to start.
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+export function downloadInvoicePDF(data: InvoiceData): boolean {
+  // jsPDF's built-in Helvetica font cannot shape Arabic. Use the browser's
+  // print engine, which preserves Arabic shaping and lets the user save as PDF.
+  return printInvoiceHTML(data, "A4", undefined, 1, true);
 }
 
 const paymentAr: Record<string, string> = {
@@ -185,8 +172,10 @@ export function printInvoiceHTML(
   paper: "58mm" | "80mm" | "A4" = "80mm",
   targetWindow?: Window | null,
   copies = 1,
+  autoPrint = true,
 ): boolean {
   const safeCopies = Math.max(1, Math.min(3, Math.floor(Number(copies) || 1)));
+  const safeLogoUrl = data.logo_url && isSafeHttpUrl(data.logo_url) ? data.logo_url : null;
   const pageCss =
     paper === "A4"
       ? "@page { size: A4; margin: 12mm; }"
@@ -249,7 +238,7 @@ export function printInvoiceHTML(
 <body>
 <div class="receipt">
   ${platformHeader}
-  ${data.logo_url ? `<img src="${escapeAttr(data.logo_url)}" class="logo" alt="logo" />` : ""}
+  ${safeLogoUrl ? `<img src="${escapeAttr(safeLogoUrl)}" class="logo" alt="logo" />` : ""}
   <div class="center">
     <h1>${escapeHtml(data.branch_name)}</h1>
     <div class="muted">${escapeHtml(data.company_name || data.tenant_name || "")}</div>
@@ -297,7 +286,7 @@ export function printInvoiceHTML(
   <div class="center thanks">شكراً لزيارتكم — نتشرف بخدمتكم مجدداً</div>
   ${platformFooter}
 </div>
-<script>window.onload = function(){ var receipt=document.querySelector(".receipt"); var count=${safeCopies}; for(var i=1;i<count;i++){ var clone=receipt.cloneNode(true); clone.style.pageBreakBefore="always"; document.body.appendChild(clone); } setTimeout(function(){ window.print(); }, 150); };</script>
+<script>window.onload = async function(){ var receipt=document.querySelector(".receipt"); var count=${safeCopies}; for(var i=1;i<count;i++){ var clone=receipt.cloneNode(true); clone.style.pageBreakBefore="always"; document.body.appendChild(clone); } if(${autoPrint ? "true" : "false"}){ if(document.fonts && document.fonts.ready) await document.fonts.ready; setTimeout(function(){ window.print(); }, 150); } };</script>
 </body>
 </html>`;
   const w = targetWindow === undefined

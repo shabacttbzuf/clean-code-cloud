@@ -235,8 +235,11 @@ function SaleDetailPage() {
         </div>
         <div className="flex flex-wrap gap-2">
           {canRefund && <Button variant="destructive" onClick={() => setRefundOpen(true)}><RotateCcw className="ml-2 h-4 w-4" />تسجيل مرتجع</Button>}
-          {permissionsQuery.data?.has("sales.export") && <Button variant="outline" onClick={() => downloadInvoicePDF(invoiceData)}>
-            <Download className="ml-2 h-4 w-4" />تحميل PDF
+          {permissionsQuery.data?.has("sales.export") && <Button variant="outline" onClick={() => {
+            const opened = downloadInvoicePDF(invoiceData);
+            if (!opened) toast.error("اسمح بفتح النوافذ المنبثقة لحفظ الفاتورة PDF");
+          }}>
+            <Download className="ml-2 h-4 w-4" />حفظ PDF
           </Button>}
           {permissionsQuery.data?.has("sales.print") && <Button onClick={() => {
             const branchIdentity = sale.data?.branch;
