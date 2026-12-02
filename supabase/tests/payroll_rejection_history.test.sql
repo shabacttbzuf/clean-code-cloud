@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(11);
+SELECT plan(12);
 
 SELECT alike(
   (SELECT prosrc FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
@@ -52,6 +52,11 @@ SELECT ok(
   (SELECT prosrc LIKE '%private.can_access_branch(_actor_id, _tenant_id, locked_run.branch_id)%'
    FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   'branch payroll rejection requires the actor branch scope'
+);
+SELECT ok(
+  to_regprocedure('private.can_access_creator_company_for_actor(uuid,uuid,uuid)') IS NOT NULL
+  AND (SELECT prosrc NOT LIKE '%auth.uid()%' FROM pg_proc WHERE oid='private.can_access_creator_company_for_actor(uuid,uuid,uuid)'::regprocedure),
+  'actor-based creator-company scope helper never trusts the service role auth.uid context'
 );
 SELECT ok(
   (SELECT prosrc LIKE '%Company-wide payroll is outside the actor scope%'
