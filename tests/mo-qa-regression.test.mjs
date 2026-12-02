@@ -145,7 +145,7 @@ test("enterprise company, department, job-title and employment-type mutations ar
     const sectionStart = enterprise.indexOf(`from("${table}")`);
     assert.ok(sectionStart >= 0, `missing ${table} operations`);
     const section = enterprise.slice(sectionStart, sectionStart + 1800);
-    assert.match(section, /\\.eq\\("tenant_id", data\\.tenant_id\\)/, `expected ${table} mutations to scope by tenant_id`);
+    assert.ok(section.includes('.eq("tenant_id", data.tenant_id)'), `expected ${table} mutations to scope by tenant_id`);
   }
 });
 
