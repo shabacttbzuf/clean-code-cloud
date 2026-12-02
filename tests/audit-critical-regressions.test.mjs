@@ -4,19 +4,18 @@ import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("cash-session SQL adds customer collections and subtracts supplier and payroll cash outflows", () => {
+test("cash-session aggregate adds customer collections and subtracts supplier and payroll outflows", () => {
   const migration = read("supabase/migrations/20261202010000_correct_cash_session_expected_balance.sql");
   assert.match(migration, /\+ coalesce\(\(SELECT sum\(cp\.amount\)/);
   assert.match(migration, /- coalesce\(\(SELECT sum\(sp\.amount\)/);
   assert.match(migration, /sum\(pr\.total_net\)/);
+  assert.match(migration, /get_cash_session_expected_balance/);
 });
 
-test("cash-session preview mirrors all database cash movements", () => {
+test("cash-session UI uses the authorized server aggregate rather than reading payroll rows", () => {
   const page = read("src/routes/_authenticated/cash-sessions.tsx");
-  assert.match(page, /from\("customer_payments"\)/);
-  assert.match(page, /from\("supplier_payments"\)/);
-  assert.match(page, /from\("payroll_runs"\)/);
-  assert.match(page, /opening_balance\) \+ salesCash \+ customerCash - cashRefunds - supplierCash - payrollCash/);
+  assert.match(page, /rpc\("get_cash_session_expected_balance"/);
+  assert.doesNotMatch(page, /from\("payroll_runs"\)/);
 });
 
 test("tenant owners can load their tenant-wide company and branch report filters", () => {
