@@ -117,7 +117,7 @@ function SettingsPage() {
   const platformBrandQuery = useQuery({
     queryKey: ["platform-branding"],
     queryFn: async () => {
-      const { data, error } = await (supabase.from("platform_branding" as any) as any).select("*").eq("id", true).maybeSingle();
+      const { data, error } = await supabase.from("platform_branding").select("*").eq("id", true).maybeSingle();
       if (error) throw error;
       return data;
     },
@@ -158,7 +158,7 @@ function SettingsPage() {
       if (authError) throw authError;
       if (!authData.user) throw new Error("انتهت جلسة الدخول؛ أعد تسجيل الدخول.");
 
-      const { error } = await (supabase.from("platform_branding" as any) as any).upsert({
+      const { error } = await supabase.from("platform_branding").upsert({
         id: true,
         brand_name: brandName,
         phone: platformBrand.phone.trim() || null,
