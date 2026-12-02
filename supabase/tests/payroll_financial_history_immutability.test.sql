@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(14);
+SELECT plan(17);
 
 SELECT ok(to_regprocedure('private.guard_payroll_financial_history()') IS NOT NULL, 'payroll financial-history guard exists');
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), true, 'payroll financial-history guard is SECURITY DEFINER');
@@ -12,6 +12,9 @@ SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.payroll_items':
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.bonuses'::regclass AND tgname='bonuses_zz_guard_payroll_linked_history' AND NOT tgisinternal), 'linked bonuses have an immutability guard');
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.deductions'::regclass AND tgname='deductions_zz_guard_payroll_linked_history' AND NOT tgisinternal), 'linked deductions have an immutability guard');
 
+SELECT ok((SELECT prosrc LIKE '%OLD.status = ''draft'' AND NEW.status = ''approved''%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'draft payroll approval is validated before the status transition');
+SELECT ok((SELECT prosrc LIKE '%Payroll cannot be approved without employee item snapshots%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'empty payroll runs cannot be approved');
+SELECT ok((SELECT prosrc LIKE '%Payroll totals must match employee item snapshots before approval%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'payroll totals must reconcile with item snapshots');
 SELECT ok((SELECT prosrc LIKE '%OLD.status IN (''paid'', ''rejected'')%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'paid and rejected payroll runs cannot be changed');
 SELECT ok((SELECT prosrc LIKE '%Payroll item snapshots cannot be deleted%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'payroll item snapshots cannot be deleted');
 SELECT ok((SELECT prosrc LIKE '%auth.role() IS DISTINCT FROM ''service_role''%' FROM pg_proc WHERE oid='private.guard_payroll_financial_history()'::regprocedure), 'only the trusted service-role rejection flow can backfill item snapshots');
