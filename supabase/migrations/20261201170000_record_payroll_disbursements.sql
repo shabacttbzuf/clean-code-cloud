@@ -116,7 +116,6 @@ BEGIN
       RAISE EXCEPTION 'Only an approved payroll run can be paid'
         USING ERRCODE = '55000';
     END IF;
-    PERFORM private.assert_payroll_run_reconciled(NEW.tenant_id, NEW.id);
     IF auth.uid() IS NULL OR NEW.paid_by IS DISTINCT FROM auth.uid() THEN
       RAISE EXCEPTION 'Payroll payment actor must match the authenticated user'
         USING ERRCODE = '42501';
@@ -125,6 +124,7 @@ BEGIN
       RAISE EXCEPTION 'Permission denied: payroll.approve'
         USING ERRCODE = '42501';
     END IF;
+    PERFORM private.assert_payroll_run_reconciled(NEW.tenant_id, NEW.id);
     IF NEW.paid_at IS NULL OR NEW.payment_method IS NULL THEN
       RAISE EXCEPTION 'Payroll payment timestamp and method are required'
         USING ERRCODE = '22023';
