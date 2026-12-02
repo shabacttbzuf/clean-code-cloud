@@ -77,70 +77,13 @@ function CashSessionsPage() {
     queryKey: ["session-expected-cash", tenantId, userId, membership?.company_id, membership?.branch_id, closingId?.id],
     queryFn: async (): Promise<number> => {
       if (!closingId) return 0;
-      const salesResult = await supabase
-        .from("sales")
-        .select("id")
-        .eq("tenant_id", tenantId!)
-        .eq("session_id", closingId.id)
-        .in("status", ["completed", "refunded"]);
-      if (salesResult.error) throw salesResult.error;
-
-      const saleIds = (salesResult.data ?? []).map((sale) => sale.id);
-      let salesCash = 0;
-      if (saleIds.length > 0) {
-        const paymentsResult = await supabase
-          .from("payments")
-          .select("amount")
-          .in("sale_id", saleIds)
-          .eq("method", "cash");
-        if (paymentsResult.error) throw paymentsResult.error;
-        salesCash = (paymentsResult.data ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
-      }
-
-      const [refundsResult, supplierPaymentsResult, customerPaymentsResult, payrollRunsResult] = await Promise.all([
-        supabase
-          .from("sale_refunds")
-          .select("total")
-          .eq("tenant_id", tenantId!)
-          .eq("cash_session_id", closingId.id)
-          .eq("refund_method", "cash"),
-        supabase
-          .from("supplier_payments")
-          .select("amount")
-          .eq("tenant_id", tenantId!)
-          .eq("branch_id", closingId.branch_id)
-          .eq("cash_session_id", closingId.id)
-          .eq("payment_method", "cash"),
-        supabase.from("customer_payments")
-          .select("amount")
-          .eq("tenant_id", tenantId!)
-          .eq("branch_id", closingId.branch_id)
-          .eq("cash_session_id", closingId.id)
-          .eq("method", "cash"),
-        supabase
-          .from("payroll_runs")
-          .select("total_net")
-          .eq("tenant_id", tenantId!)
-          .eq("branch_id", closingId.branch_id)
-          .eq("cash_session_id", closingId.id)
-          .eq("status", "paid")
-          .eq("payment_method", "cash"),
-      ]);
-      if (refundsResult.error) throw refundsResult.error;
-      if (supplierPaymentsResult.error) throw supplierPaymentsResult.error;
-      if (customerPaymentsResult.error) throw customerPaymentsResult.error;
-      if (payrollRunsResult.error) throw payrollRunsResult.error;
-
-      const sumAmount = (rows: Array<{ amount: number | string }> | null | undefined) =>
-        (rows ?? []).reduce((sum, row) => sum + Number(row.amount), 0);
-      const cashRefunds = (refundsResult.data ?? []).reduce((sum, row) => sum + Number(row.total), 0);
-      const supplierCash = sumAmount(supplierPaymentsResult.data);
-      const customerCash = sumAmount(customerPaymentsResult.data);
-      const payrollCash = (payrollRunsResult.data ?? []).reduce((sum, row) => sum + Number(row.total_net), 0);
-
-      // Keep this preview formula aligned with private.close_cash_session:
-      // collections add cash; refunds, supplier payments and payroll disbursements remove it.
-      return Number(closingId.opening_balance) + salesCash - cashRefunds - supplierCash + customerCash - payrollCash;
+      const { data, error } = await supabase.rpc("get_cash_session_expected", {
+        _session_id: closingId.id,
+      });
+      if (error) throw error;
+      const expected = Number(data);
+      if (!Number.isFinite(expected)) throw new Error("تعذر التحقق من النقد المتوقع للوردية.");
+      return expected;
     },
     enabled: !!closingId,
   });
