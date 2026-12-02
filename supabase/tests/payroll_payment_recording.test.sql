@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(25);
+SELECT plan(30);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='paid_by' AND data_type='uuid'), 'payroll runs record the authenticated payment actor');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='payroll_runs' AND column_name='payment_method' AND udt_name='payment_method'), 'payroll runs record the payment method');
@@ -9,6 +9,9 @@ SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='p
 SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_runs'::regclass AND conname='payroll_runs_payment_method_check'), 'only cash, card and transfer are valid payroll disbursement methods');
 SELECT ok(EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.payroll_runs'::regclass AND conname='payroll_runs_cash_session_scope_fkey'), 'cash session foreign key binds the payment to the same tenant and branch');
 
+SELECT ok(to_regprocedure('private.assert_payroll_run_reconciled(uuid,uuid)') IS NOT NULL, 'shared payroll reconciliation guard exists');
+SELECT ok((SELECT prosrc LIKE '%Payroll cannot be paid without employee item snapshots%' FROM pg_proc WHERE oid='private.assert_payroll_run_reconciled(uuid,uuid)'::regprocedure), 'empty payroll runs cannot be paid');
+SELECT ok((SELECT prosrc LIKE '%Payroll totals must reconcile with employee snapshots before payment%' FROM pg_proc WHERE oid='private.assert_payroll_run_reconciled(uuid,uuid)'::regprocedure), 'payment requires totals to match employee snapshots');
 SELECT ok(to_regprocedure('private.guard_payroll_paid_transition()') IS NOT NULL, 'payroll paid transition guard exists');
 SELECT ok(EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.payroll_runs'::regclass AND tgname='payroll_runs_guard_paid_transition' AND NOT tgisinternal), 'payroll paid transition guard is installed');
 SELECT ok(to_regprocedure('private.mark_payroll_paid(uuid,uuid,public.payment_method,uuid,text)') IS NOT NULL, 'private payroll payment worker exists');
@@ -25,6 +28,8 @@ SELECT ok((SELECT prosrc LIKE '%FOR UPDATE%' FROM pg_proc WHERE oid='private.mar
 SELECT ok((SELECT prosrc LIKE '%already been paid with different payment details%' FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,public.payment_method,uuid,text)'::regprocedure), 'a retry with changed payment details is rejected');
 SELECT ok((SELECT prosrc LIKE '%can_access_payroll_run_record%' FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,public.payment_method,uuid,text)'::regprocedure), 'payroll payment enforces tenant and branch scope');
 
+SELECT ok((SELECT prosrc LIKE '%private.assert_payroll_run_reconciled(NEW.tenant_id, NEW.id)%' FROM pg_proc WHERE oid='private.guard_payroll_paid_transition()'::regprocedure), 'direct paid transitions require reconciled item snapshots');
+SELECT ok((SELECT prosrc LIKE '%private.assert_payroll_run_reconciled(_tenant_id, _run_id)%' FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,public.payment_method,uuid,text)'::regprocedure), 'payroll payment RPC requires reconciled item snapshots');
 SELECT ok((SELECT prosrc LIKE '%v_session.status <> ''open''%' FROM pg_proc WHERE oid='private.guard_payroll_paid_transition()'::regprocedure), 'cash payroll payments require an open cash session');
 SELECT ok((SELECT position('public.has_permission(auth.uid(), NEW.tenant_id, ''payroll.approve'')' in prosrc) > 0 FROM pg_proc WHERE oid='private.guard_payroll_paid_transition()'::regprocedure), 'direct payroll paid updates still require payroll.approve');
 SELECT ok((SELECT prosrc LIKE '%OLD.status = ''paid''%' FROM pg_proc WHERE oid='private.guard_payroll_paid_transition()'::regprocedure), 'paid payroll payment details cannot be rewritten');
