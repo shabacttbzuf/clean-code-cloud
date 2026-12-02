@@ -4,17 +4,19 @@ import { readFileSync } from "node:fs";
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("cash-session SQL treats customer collections as inflows and supplier payments as outflows", () => {
+test("cash-session SQL adds customer collections and subtracts supplier and payroll cash outflows", () => {
   const migration = read("supabase/migrations/20261202010000_correct_cash_session_expected_balance.sql");
-  assert.match(migration, /\+ coalesce\(\(select sum\(cp\.amount\)/);
-  assert.match(migration, /- coalesce\(\(select sum\(sp\.amount\)/);
+  assert.match(migration, /\+ coalesce\(\(SELECT sum\(cp\.amount\)/);
+  assert.match(migration, /- coalesce\(\(SELECT sum\(sp\.amount\)/);
+  assert.match(migration, /sum\(pr\.total_net\)/);
 });
 
-test("cash-session preview includes customer collections and supplier cash payments", () => {
+test("cash-session preview mirrors all database cash movements", () => {
   const page = read("src/routes/_authenticated/cash-sessions.tsx");
   assert.match(page, /from\("customer_payments"\)/);
   assert.match(page, /from\("supplier_payments"\)/);
-  assert.match(page, /opening_balance\) \+ salesCash \+ customerCash - cashRefunds - supplierCash/);
+  assert.match(page, /from\("payroll_runs"\)/);
+  assert.match(page, /opening_balance\) \+ salesCash \+ customerCash - cashRefunds - supplierCash - payrollCash/);
 });
 
 test("tenant owners can load their tenant-wide company and branch report filters", () => {
