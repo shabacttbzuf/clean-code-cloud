@@ -40,6 +40,12 @@ test("payroll generation is serialized, overlap-safe, and claims bonus/deduction
   assert.match(migration, /pr\.status <> 'rejected'/);
 });
 
+test("monthly salary calculations deduct half-day attendance proportionally", () => {
+  assert.match(migration, /v_half_day_absent := v_half_day_absent \+ 0\.5/);
+  assert.match(migration, /v_unexcused_absent \+ v_half_day_absent/);
+  assert.match(migration, /round\(\(v_unexcused_absent \+ v_half_day_absent\) \* v_daily_rate, 2\)/);
+});
+
 test("payroll run, items, totals, and bonus/deduction links are written inside one function", () => {
   assert.match(migration, /INSERT INTO public\.payroll_runs/);
   assert.match(migration, /INSERT INTO public\.payroll_items/);
