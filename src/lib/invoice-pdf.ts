@@ -1,4 +1,5 @@
 import { formatMoney, formatDateTime } from "./format";
+import { isSafeHttpUrl } from "./safe-url";
 
 export type InvoiceData = {
   invoice_no: number;
@@ -174,6 +175,7 @@ export function printInvoiceHTML(
   autoPrint = false,
 ): boolean {
   const safeCopies = Math.max(1, Math.min(3, Math.floor(Number(copies) || 1)));
+  const safeLogoUrl = data.logo_url && isSafeHttpUrl(data.logo_url) ? data.logo_url : null;
   const pageCss =
     paper === "A4"
       ? "@page { size: A4; margin: 12mm; }"
@@ -236,7 +238,7 @@ export function printInvoiceHTML(
 <body>
 <div class="receipt">
   ${platformHeader}
-  ${data.logo_url ? `<img src="${escapeAttr(data.logo_url)}" class="logo" alt="logo" />` : ""}
+  ${safeLogoUrl ? `<img src="${escapeAttr(safeLogoUrl)}" class="logo" alt="logo" />` : ""}
   <div class="center">
     <h1>${escapeHtml(data.branch_name)}</h1>
     <div class="muted">${escapeHtml(data.company_name || data.tenant_name || "")}</div>
