@@ -49,7 +49,7 @@ test("payroll rejection revalidates actor permission and company/branch scope", 
   const migration = read("supabase/migrations/20261202030000_scope_payroll_rejection_to_actor.sql");
   assert.match(migration, /private\.has_permission\(_actor_id, _tenant_id, 'payroll\.approve'\)/);
   assert.match(migration, /private\.can_access_branch\(_actor_id, _tenant_id, locked_run\.branch_id\)/);
-  assert.match(migration, /Company-wide payroll is outside the actor scope/);
+  assert.match(migration, /private\.can_access_creator_company_for_actor\(_actor_id, _tenant_id, locked_run\.created_by\)/);
 });
 
 
