@@ -290,7 +290,7 @@ export const upsertCompany = createServerFn({ method: "POST" })
     await assertPermission(context.supabase, context.userId, data.tenant_id, data.id ? "companies.edit" : "companies.create", "companies.manage");
     const payload = { ...data };
     const { error } = data.id
-      ? await context.supabase.from("companies").update(payload).eq("id", data.id)
+      ? await context.supabase.from("companies").update(payload).eq("id", data.id).eq("tenant_id", data.tenant_id)
       : await context.supabase.from("companies").insert(payload);
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -301,7 +301,7 @@ export const deleteCompany = createServerFn({ method: "POST" })
   .inputValidator((data) => z.object({ id: uuid, tenant_id: uuid }).parse(data))
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "companies.delete", "companies.manage");
-    const { error } = await context.supabase.from("companies").delete().eq("id", data.id);
+    const { error } = await context.supabase.from("companies").delete().eq("id", data.id).eq("tenant_id", data.tenant_id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -329,7 +329,7 @@ export const upsertDepartment = createServerFn({ method: "POST" })
     }
     await assertPermission(context.supabase, context.userId, data.tenant_id, data.id ? "departments.edit" : "departments.create", "departments.manage");
     const { error } = data.id
-      ? await context.supabase.from("departments").update(data).eq("id", data.id)
+      ? await context.supabase.from("departments").update(data).eq("id", data.id).eq("tenant_id", data.tenant_id)
       : await context.supabase.from("departments").insert(data);
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -340,7 +340,7 @@ export const deleteDepartment = createServerFn({ method: "POST" })
   .inputValidator((data) => z.object({ id: uuid, tenant_id: uuid }).parse(data))
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "departments.delete", "departments.manage");
-    const { error } = await context.supabase.from("departments").delete().eq("id", data.id);
+    const { error } = await context.supabase.from("departments").delete().eq("id", data.id).eq("tenant_id", data.tenant_id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -361,7 +361,7 @@ export const upsertJobTitle = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "job_titles.create", "job_titles.manage");
     const request = data.id
-      ? context.supabase.from("job_titles").update(data).eq("id", data.id)
+      ? context.supabase.from("job_titles").update(data).eq("id", data.id).eq("tenant_id", data.tenant_id)
       : context.supabase.from("job_titles").insert(data);
     const { error } = await request.abortSignal(AbortSignal.timeout(15_000));
     if (error) throw new Error(error.message);
@@ -373,7 +373,7 @@ export const deleteJobTitle = createServerFn({ method: "POST" })
   .inputValidator((data) => z.object({ id: uuid, tenant_id: uuid }).parse(data))
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "job_titles.delete", "job_titles.manage");
-    const { error } = await context.supabase.from("job_titles").delete().eq("id", data.id);
+    const { error } = await context.supabase.from("job_titles").delete().eq("id", data.id).eq("tenant_id", data.tenant_id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
@@ -394,7 +394,7 @@ export const upsertEmploymentType = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "employment_types.create", "employment_types.manage");
     const { error } = data.id
-      ? await context.supabase.from("employment_types").update(data).eq("id", data.id)
+      ? await context.supabase.from("employment_types").update(data).eq("id", data.id).eq("tenant_id", data.tenant_id)
       : await context.supabase.from("employment_types").insert(data);
     if (error) throw new Error(error.message);
     return { ok: true };
@@ -405,7 +405,7 @@ export const deleteEmploymentType = createServerFn({ method: "POST" })
   .inputValidator((data) => z.object({ id: uuid, tenant_id: uuid }).parse(data))
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "employment_types.delete", "employment_types.manage");
-    const { error } = await context.supabase.from("employment_types").delete().eq("id", data.id);
+    const { error } = await context.supabase.from("employment_types").delete().eq("id", data.id).eq("tenant_id", data.tenant_id);
     if (error) throw new Error(error.message);
     return { ok: true };
   });
