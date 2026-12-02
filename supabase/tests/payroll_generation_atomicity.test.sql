@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(20);
+SELECT plan(21);
 
 SELECT ok(
   to_regprocedure('private.run_monthly_payroll(uuid,uuid,integer,integer)') IS NOT NULL,
@@ -108,6 +108,14 @@ SELECT ok(
       AND conname = 'attendance_payroll_inputs_nonnegative_check'
   ),
   'attendance time and overtime inputs are constrained to nonnegative values'
+);
+
+SELECT ok(
+  (SELECT position('lr.status = ''approved''' in prosrc) > 0
+      AND position('lt.is_paid' in prosrc) > 0
+      AND position('v_paid_leave_days' in prosrc) > 0
+   FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
+  'approved leave type paid flag controls daily and hourly payroll earnings'
 );
 
 SELECT ok(
