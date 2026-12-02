@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(15);
+SELECT plan(16);
 
 SELECT ok(
   to_regprocedure('private.run_monthly_payroll(uuid,uuid,integer,integer)') IS NOT NULL,
@@ -81,6 +81,15 @@ SELECT ok(
       AND position('v_unexcused_absent + v_half_day_absent' in prosrc) > 0
    FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
   'monthly salary deductions include half-day absences'
+);
+
+SELECT ok(
+  (SELECT position('v_salary_type NOT IN' in prosrc) > 0
+      AND position('v_bonus.amount < 0' in prosrc) > 0
+      AND position('v_deduction.amount < 0' in prosrc) > 0
+      AND position('v_attendance.hours_worked < 0' in prosrc) > 0
+   FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
+  'invalid salary types and negative payroll inputs are rejected'
 );
 
 SELECT ok(
