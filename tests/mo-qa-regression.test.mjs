@@ -137,3 +137,20 @@ test("cancelled role creation clears the form before the next open", () => {
 test("dashboard welcome content reserves mobile space for the background control", () => {
   assert.match(dashboard, /pt-16 sm:min-h-\[220px\] sm:px-10 sm:py-7/);
 });
+
+
+test("enterprise company, department, job-title and employment-type mutations are tenant-scoped", () => {
+  for (const table of ["companies", "departments", "job_titles", "employment_types"]) {
+    assert.match(
+      enterprise,
+      new RegExp(String.raw\`from\\(["']\${table}["']\\)[\\s\\S]{0,180}\\.eq\\(["']tenant_id["'], data\\.tenant_id\\)\`),
+      \`expected \${table} mutations to scope updates by tenant_id\`,
+    );
+  }
+});
+
+test("initial super-owner UUID allowlist is not embedded in the browser route", () => {
+  const bootstrapRoute = read("src/routes/bootstrap-owner.tsx");
+  assert.doesNotMatch(bootstrapRoute, /INITIAL_OWNER_ID|bc6e84c8-9f68-473e-b51f-6fef900b779d/);
+  assert.match(bootstrapRoute, /bootstrap-first-super-owner/);
+});
