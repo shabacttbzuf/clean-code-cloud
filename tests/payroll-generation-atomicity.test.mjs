@@ -46,6 +46,14 @@ test("monthly salary calculations deduct half-day attendance proportionally", ()
   assert.match(migration, /round\(\(v_unexcused_absent \+ v_half_day_absent\) \* v_daily_rate, 2\)/);
 });
 
+test("payroll rejects unsupported salary types and negative source amounts", () => {
+  assert.match(migration, /v_salary_type NOT IN \('monthly', 'daily', 'hourly'\)/);
+  assert.match(migration, /v_bonus\.amount < 0/);
+  assert.match(migration, /v_deduction\.amount < 0/);
+  assert.match(migration, /v_attendance\.hours_worked < 0/);
+  assert.match(migration, /Negative salary or working-time configuration/);
+});
+
 test("payroll run, items, totals, and bonus/deduction links are written inside one function", () => {
   assert.match(migration, /INSERT INTO public\.payroll_runs/);
   assert.match(migration, /INSERT INTO public\.payroll_items/);
