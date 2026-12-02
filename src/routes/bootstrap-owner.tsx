@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, ShieldCheck } from "lucide-react";
 
-const INITIAL_OWNER_ID = "bc6e84c8-9f68-473e-b51f-6fef900b779d";
 
 export const Route = createFileRoute("/bootstrap-owner")({
   ssr: false,
@@ -24,7 +23,6 @@ function BootstrapOwnerPage() {
       if (sessionError) throw sessionError;
       const user = sessionData.session?.user;
       if (!user) throw new Error("يجب تسجيل الدخول أولاً.");
-      if (user.id !== INITIAL_OWNER_ID) throw new Error("هذا الحساب غير مخوّل بتهيئة المالك الأعلى.");
 
       const { data, error } = await supabase.functions.invoke("bootstrap-first-super-owner", {
         method: "POST",
@@ -51,7 +49,7 @@ function BootstrapOwnerPage() {
             <ShieldCheck className="h-6 w-6" />
           </div>
           <CardTitle>تهيئة المالك الأعلى</CardTitle>
-          <CardDescription>عملية أولية لمرة واحدة، ومقيّدة بحساب المالك المعتمد على الخادم.</CardDescription>
+          <CardDescription>عملية أولية لمرة واحدة؛ يتحقق الخادم من هوية الحساب المصرّح له ومن أن التهيئة لم تُنفّذ سابقاً.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm leading-7" role="status">{message}</p>
