@@ -489,6 +489,10 @@ BEGIN
     v_deductions_total := round(v_manual_deductions + v_absence_deduction + v_late_deduction, 2);
     v_gross := round(v_base_earnings + v_bonus_total + v_overtime_amount, 2);
     v_net := round(v_gross - v_deductions_total, 2);
+    IF v_net < 0 THEN
+      RAISE EXCEPTION 'Payroll deductions exceed gross earnings for employee %', v_employee.id
+        USING ERRCODE = '23514';
+    END IF;
 
     INSERT INTO public.payroll_items (
       tenant_id, payroll_run_id, employee_id, base_salary, daily_rate, hourly_rate,
