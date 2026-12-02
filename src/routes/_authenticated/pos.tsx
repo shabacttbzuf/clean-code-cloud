@@ -384,7 +384,7 @@ function POSWorkspace() {
     queryKey: ["pos-active-promotions", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", branchId],
     queryFn: async (): Promise<PromotionOffer[]> => {
       const now = new Date().toISOString();
-      const { data, error } = await (supabase.from("promotional_offers" as any) as any)
+      const { data, error } = await supabase.from("promotional_offers")
         .select("id,name,offer_type,discount_value,minimum_subtotal,max_discount,product_id,reward_product_id,buy_quantity,get_quantity")
         .eq("tenant_id", tenantId!).eq("status", "active")
         .or(`branch_id.is.null,branch_id.eq.${branchId}`)
