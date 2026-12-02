@@ -54,6 +54,20 @@ test("payroll rejects unsupported salary types and negative source amounts", () 
   assert.match(migration, /Negative salary or working-time configuration/);
 });
 
+test("attendance statuses and minute/hour inputs are accepted and consumed by payroll", () => {
+  const attendance = readFileSync(new URL("../src/routes/_authenticated/hr.attendance.tsx", import.meta.url), "utf8");
+  for (const field of ["late_minutes", "early_leave_minutes", "overtime_hours"]) {
+    assert.ok(attendance.includes(field), `attendance UI must persist ${field}`);
+    assert.ok(migration.includes(field), `payroll migration must consume ${field}`);
+  }
+  for (const status of ["absent_excused", "absent_unexcused", "weekly_holiday", "official_holiday", "annual_leave", "sick_leave", "mission", "training", "suspended"]) {
+    assert.ok(attendance.includes(`value="${status}"`), `attendance UI must expose ${status}`);
+    assert.ok(migration.includes(`'${status}'`), `payroll migration must support ${status}`);
+  }
+  assert.match(migration, /v_total_late_minutes \+ v_total_early_leave_minutes/);
+  assert.match(attendance, /endMinutes \+= 24 \* 60/);
+});
+
 test("payroll run, items, totals, and bonus/deduction links are written inside one function", () => {
   assert.match(migration, /INSERT INTO public\.payroll_runs/);
   assert.match(migration, /INSERT INTO public\.payroll_items/);
