@@ -209,7 +209,7 @@ export function AdsPage() {
   const analytics = useQuery({
     queryKey: ["marketing-campaign-analytics", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all"],
     queryFn: async (): Promise<Array<{ campaign_id: string; impressions: number; clicks: number }>> => {
-      const { data, error } = await (supabase.rpc as any)("get_marketing_campaign_analytics", { _tenant_id: tenantId! });
+      const { data, error } = await supabase.rpc("get_marketing_campaign_analytics", { _tenant_id: tenantId! });
       if (error) throw error;
       return (data ?? []) as Array<{ campaign_id: string; impressions: number; clicks: number }>;
     },
