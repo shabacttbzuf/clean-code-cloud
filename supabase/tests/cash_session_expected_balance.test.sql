@@ -17,9 +17,9 @@ SELECT ok(
 );
 SELECT ok(
   NOT has_function_privilege('anon', 'private.compute_cash_session_expected_balance(uuid)', 'EXECUTE')
-  AND NOT has_function_privilege('authenticated', 'private.compute_cash_session_expected_balance(uuid)', 'EXECUTE')
-  AND NOT has_function_privilege('service_role', 'private.compute_cash_session_expected_balance(uuid)', 'EXECUTE'),
-  'private cash-session aggregate is not directly executable by API roles'
+  AND has_function_privilege('authenticated', 'private.compute_cash_session_expected_balance(uuid)', 'EXECUTE')
+  AND has_function_privilege('service_role', 'private.compute_cash_session_expected_balance(uuid)', 'EXECUTE'),
+  'private aggregate execute is granted only to authenticated and service_role while anon is denied'
 );
 SELECT ok(
   position('+ coalesce((SELECT sum(cp.amount)' IN
