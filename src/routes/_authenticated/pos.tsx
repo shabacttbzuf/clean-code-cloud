@@ -1038,7 +1038,11 @@ function POSWorkspace() {
               </SelectContent>
             </Select>
             <Button type="button" size="sm" variant="outline" className="h-8" onClick={() => setDraftsOpen(true)}>المسودات ({drafts.length})</Button>
-            <span className="rounded-full bg-success/15 px-3 py-1 text-xs font-medium text-success">وردية مفتوحة</span>
+            {openSession.data ? (
+              <span className="rounded-full bg-success/15 px-3 py-1 text-xs font-medium text-success">وردية مفتوحة</span>
+            ) : (
+              <span role="status" className="rounded-full bg-amber-100 px-3 py-1 text-xs font-medium text-amber-900">وضع المسودات دون وردية — البيع متوقف</span>
+            )}
           </div>
         }
       />
