@@ -100,7 +100,7 @@ ALTER TABLE public.expenses
     REFERENCES public.cash_sessions(id, tenant_id, branch_id) ON DELETE RESTRICT,
   ADD CONSTRAINT expenses_payroll_payment_details_check CHECK (
     (payroll_run_id IS NULL AND payment_method IS NULL AND cash_session_id IS NULL AND payment_reference IS NULL)
-    OR (payroll_run_id IS NOT NULL AND payment_method = 'cash' AND cash_session_id IS NOT NULL AND payment_reference IS NULL)
+    OR (payroll_run_id IS NOT NULL AND payment_method = 'cash' AND cash_session_id IS NOT NULL)
     OR (payroll_run_id IS NOT NULL AND payment_method IN ('card', 'transfer') AND cash_session_id IS NULL AND payment_reference IS NOT NULL)
   ),
   ADD CONSTRAINT expenses_payment_reference_length CHECK (
