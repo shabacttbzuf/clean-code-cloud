@@ -84,7 +84,7 @@ function PromotionsPage() {
   const offers = useQuery({
     queryKey: ["promotional-offers", tenantId, membership?.company_id, membership?.branch_id],
     queryFn: async (): Promise<Offer[]> => {
-      let query = (supabase.from("promotional_offers" as any) as any).select("*")
+      let query = supabase.from("promotional_offers").select("*")
         .eq("tenant_id", tenantId!).order("created_at", { ascending: false });
       if (membership?.company_id) query = query.eq("company_id", membership.company_id);
       if (membership?.branch_id && !membership?.company_id && !isTenantOwner && !isSuperOwner) query = query.eq("branch_id", membership.branch_id);
@@ -97,7 +97,7 @@ function PromotionsPage() {
   const redemptions = useQuery({
     queryKey: ["promotion-redemptions", tenantId, membership?.company_id, membership?.branch_id],
     queryFn: async () => {
-      let query = (supabase.from("promotion_redemptions" as any) as any)
+      let query = supabase.from("promotion_redemptions")
         .select("promotion_id,discount_amount,created_at").eq("tenant_id", tenantId!);
       if (membership?.company_id) query = query.eq("company_id", membership.company_id);
       if (membership?.branch_id && !membership?.company_id && !isTenantOwner && !isSuperOwner) query = query.eq("branch_id", membership.branch_id);
@@ -150,7 +150,7 @@ function PromotionsPage() {
         ends_at: form.ends_at ? new Date(form.ends_at).toISOString() : null,
         usage_limit: usageLimit,
       };
-      const table = supabase.from("promotional_offers" as any) as any;
+      const table = supabase.from("promotional_offers");
       let updateQuery = table.update(payload).eq("id", editing ?? "").eq("tenant_id", tenantId);
       if (editing && !isSuperOwner && !isTenantOwner) {
         if (membership?.company_id) updateQuery = updateQuery.eq("company_id", membership.company_id);
@@ -174,7 +174,7 @@ function PromotionsPage() {
   const updateStatus = useMutation({
     mutationFn: async ({ id, status }: {id:string;status:string}) => {
       if (!canApproveOffers) throw new Error("لا تملك صلاحية اعتماد أو تغيير حالة العرض.");
-      let query = (supabase.from("promotional_offers" as any) as any)
+      let query = supabase.from("promotional_offers")
         .update({ status }).eq("id", id).eq("tenant_id", tenantId!);
       if (!isSuperOwner && !isTenantOwner) {
         if (membership?.company_id) query = query.eq("company_id", membership.company_id);
@@ -191,7 +191,7 @@ function PromotionsPage() {
   const remove = useMutation({
     mutationFn: async (id: string) => {
       if (!canDeleteOffers) throw new Error("لا تملك صلاحية حذف العروض.");
-      let query = (supabase.from("promotional_offers" as any) as any)
+      let query = supabase.from("promotional_offers")
         .delete().eq("id", id).eq("tenant_id", tenantId!);
       if (!isSuperOwner && !isTenantOwner) {
         if (membership?.company_id) query = query.eq("company_id", membership.company_id);
