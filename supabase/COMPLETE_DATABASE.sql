@@ -23914,6 +23914,116 @@ COMMIT;
 -- The RPC remains service_role-only; the server action supplies the authenticated actor id.
 BEGIN;
 
+CREATE OR REPLACE FUNCTION private.can_access_creator_company_for_actor(
+  _actor_id uuid,
+  _tenant_id uuid,
+  _creator_id uuid
+)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, pg_temp
+AS $function$
+  SELECT _actor_id IS NOT NULL
+    AND _creator_id IS NOT NULL
+    AND (
+      EXISTS (SELECT 1 FROM public.super_owners so WHERE so.user_id = _actor_id)
+      OR EXISTS (
+        SELECT 1 FROM public.user_roles owner_role
+        WHERE owner_role.user_id = _actor_id
+          AND owner_role.tenant_id = _tenant_id
+          AND owner_role.role = 'owner'
+          AND owner_role.company_id IS NULL
+          AND owner_role.branch_id IS NULL
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.user_roles viewer
+        JOIN public.profiles creator_profile
+          ON creator_profile.id = _creator_id AND creator_profile.tenant_id = _tenant_id
+        WHERE viewer.user_id = _actor_id
+          AND viewer.tenant_id = _tenant_id
+          AND viewer.company_id IS NOT NULL
+          AND creator_profile.company_id = viewer.company_id
+          AND (
+            (viewer.branch_id IS NULL AND (
+              creator_profile.branch_id IS NULL
+              OR private.can_access_branch(_actor_id, _tenant_id, creator_profile.branch_id)
+            ))
+            OR (viewer.branch_id IS NOT NULL AND creator_profile.branch_id = viewer.branch_id)
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM public.user_roles conflicting_role
+            LEFT JOIN public.branches conflicting_branch
+              ON conflicting_branch.id = conflicting_role.branch_id
+             AND conflicting_branch.tenant_id = conflicting_role.tenant_id
+            WHERE conflicting_role.user_id = _creator_id
+              AND conflicting_role.tenant_id = _tenant_id
+              AND (
+                (conflicting_role.company_id IS NOT NULL
+                 AND conflicting_role.company_id <> creator_profile.company_id)
+                OR (conflicting_role.company_id IS NOT NULL
+                    AND conflicting_branch.company_id IS NOT NULL
+                    AND conflicting_role.company_id <> conflicting_branch.company_id)
+              )
+          )
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.user_roles viewer
+        JOIN public.user_roles creator
+          ON creator.tenant_id = viewer.tenant_id
+         AND creator.company_id = viewer.company_id
+        WHERE viewer.user_id = _actor_id
+          AND viewer.tenant_id = _tenant_id
+          AND viewer.company_id IS NOT NULL
+          AND creator.user_id = _creator_id
+          AND (viewer.branch_id IS NULL OR creator.branch_id = viewer.branch_id)
+          AND NOT EXISTS (
+            SELECT 1 FROM public.profiles p
+            WHERE p.id = _creator_id AND p.tenant_id = _tenant_id
+              AND (p.company_id IS NOT NULL OR p.branch_id IS NOT NULL)
+          )
+          AND (
+            SELECT count(DISTINCT coalesce(creator_scope.company_id, creator_branch.company_id))
+            FROM public.user_roles creator_scope
+            LEFT JOIN public.branches creator_branch
+              ON creator_branch.id = creator_scope.branch_id
+             AND creator_branch.tenant_id = creator_scope.tenant_id
+            WHERE creator_scope.user_id = _creator_id
+              AND creator_scope.tenant_id = _tenant_id
+              AND coalesce(creator_scope.company_id, creator_branch.company_id) IS NOT NULL
+          ) = 1
+          AND NOT EXISTS (
+            SELECT 1
+            FROM public.user_roles conflicting_role
+            JOIN public.branches conflicting_branch
+              ON conflicting_branch.id = conflicting_role.branch_id
+             AND conflicting_branch.tenant_id = conflicting_role.tenant_id
+            WHERE conflicting_role.user_id = _creator_id
+              AND conflicting_role.tenant_id = _tenant_id
+              AND conflicting_role.company_id IS NOT NULL
+              AND conflicting_branch.company_id IS NOT NULL
+              AND conflicting_role.company_id <> conflicting_branch.company_id
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM public.user_roles creator_owner
+            WHERE creator_owner.user_id = _creator_id
+              AND creator_owner.tenant_id = _tenant_id
+              AND creator_owner.role = 'owner'
+              AND creator_owner.company_id IS NULL
+              AND creator_owner.branch_id IS NULL
+          )
+      )
+    );
+$function$;
+
+REVOKE ALL ON FUNCTION private.can_access_creator_company_for_actor(uuid,uuid,uuid)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.can_access_creator_company_for_actor(uuid,uuid,uuid)
+  TO service_role;
+
 CREATE OR REPLACE FUNCTION public.reject_payroll_run(
   _run_id uuid,
   _tenant_id uuid,
@@ -23957,35 +24067,9 @@ BEGIN
     IF NOT private.can_access_branch(_actor_id, _tenant_id, locked_run.branch_id) THEN
       RAISE EXCEPTION 'Payroll branch is outside the actor scope' USING ERRCODE = '42501';
     END IF;
-  ELSIF NOT private.is_super_owner(_actor_id)
-    AND NOT EXISTS (
-      SELECT 1 FROM public.user_roles owner_role
-      WHERE owner_role.user_id = _actor_id
-        AND owner_role.tenant_id = _tenant_id
-        AND owner_role.role = 'owner'
-        AND owner_role.company_id IS NULL
-        AND owner_role.branch_id IS NULL
-    )
-    AND NOT EXISTS (
-      SELECT 1 FROM public.user_roles actor_role
-      WHERE actor_role.user_id = _actor_id
-        AND actor_role.tenant_id = _tenant_id
-        AND actor_role.company_id IS NOT NULL
-        AND (
-          EXISTS (
-            SELECT 1 FROM public.profiles creator_profile
-            WHERE creator_profile.id = locked_run.created_by
-              AND creator_profile.tenant_id = _tenant_id
-              AND creator_profile.company_id = actor_role.company_id
-          )
-          OR EXISTS (
-            SELECT 1 FROM public.user_roles creator_role
-            WHERE creator_role.user_id = locked_run.created_by
-              AND creator_role.tenant_id = _tenant_id
-              AND creator_role.company_id = actor_role.company_id
-          )
-        )
-    ) THEN
+  ELSIF NOT private.can_access_creator_company_for_actor(
+    _actor_id, _tenant_id, locked_run.created_by
+  ) THEN
     RAISE EXCEPTION 'Company-wide payroll is outside the actor scope' USING ERRCODE = '42501';
   END IF;
 
