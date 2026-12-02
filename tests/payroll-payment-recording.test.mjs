@@ -41,6 +41,7 @@ test("payroll disbursement creates one immutable expense record", () => {
   assert.match(migration, /CREATE TRIGGER expenses_zz_guard_payroll_history/);
   assert.match(migration, /'expense_id', v_expense_id/);
   assert.match(migration, /ON CONFLICT \(tenant_id, payroll_run_id\)/);
+  assert.doesNotMatch(migration, /v_run\.paid_by = v_actor/);
   assert.match(migration, /expenses_payroll_run_tenant_fkey/);
   assert.match(migration, /expenses_cash_session_scope_fkey/);
   assert.match(migration, /expenses_payroll_payment_details_check/);
