@@ -47,7 +47,7 @@ SELECT ok(
 );
 SELECT ok(
   position('private.compute_cash_session_expected_balance' IN
-    (SELECT prosrc FROM pg_proc WHERE oid = 'public.close_cash_session(uuid,numeric)'::regprocedure)) > 0,
+    (SELECT prosrc FROM pg_proc WHERE oid = 'private.close_cash_session(uuid,numeric)'::regprocedure)) > 0,
   'cash-session close uses the same canonical aggregate'
 );
 
