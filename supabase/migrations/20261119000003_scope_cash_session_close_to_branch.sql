@@ -42,7 +42,7 @@ begin
       - coalesce((select sum(sp.amount) from public.supplier_payments sp
         where sp.cash_session_id = v_session.id and sp.tenant_id = v_session.tenant_id
           and sp.branch_id = v_session.branch_id and sp.payment_method = 'cash'), 0)
-      - coalesce((select sum(cp.amount) from public.customer_payments cp
+      + coalesce((select sum(cp.amount) from public.customer_payments cp
         where cp.cash_session_id = v_session.id and cp.tenant_id = v_session.tenant_id
           and cp.branch_id = v_session.branch_id and cp.method = 'cash'), 0),
       2
