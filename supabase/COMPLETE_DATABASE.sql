@@ -23838,7 +23838,7 @@ RETURNS public.tenants
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
-AS $$
+AS $function$
 DECLARE
   v_user_id uuid := auth.uid();
   v_tenant public.tenants%ROWTYPE;
