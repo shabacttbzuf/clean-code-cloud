@@ -749,3 +749,17 @@ test("complete database snapshot includes stage 15 migration exactly once", () =
   );
   assert.equal(snapshot.split("SOURCE MIGRATION: 20261122010000_stage15_fk_index_and_security_regression_guards.sql").length - 1, 1);
 });
+
+
+const defaultCompanyOnboardingMigration = readFileSync(
+  new URL("../supabase/migrations/20261203010000_create_default_company_during_onboarding.sql", import.meta.url),
+  "utf8",
+);
+
+test("new tenant onboarding creates its default company atomically", () => {
+  assert.match(defaultCompanyOnboardingMigration, /INSERT INTO public\.tenants/);
+  assert.match(defaultCompanyOnboardingMigration, /INSERT INTO public\.companies \(tenant_id, name\)/);
+  assert.match(defaultCompanyOnboardingMigration, /INSERT INTO public\.user_roles/);
+  assert.match(defaultCompanyOnboardingMigration, /UPDATE public\.profiles/);
+  assert.match(defaultCompanyOnboardingMigration, /GRANT EXECUTE ON FUNCTION public\.create_tenant_with_owner[^;]+TO authenticated/);
+});
