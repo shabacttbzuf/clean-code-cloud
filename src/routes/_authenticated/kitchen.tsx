@@ -66,7 +66,7 @@ function KitchenPage() {
     queryKey: ["kitchen-queue", tenantId, branchId],
     queryFn: async () => {
       if (!tenantId || !branchId) return [] as Array<KitchenOrder & { sale: Sale | null; items: SaleItem[] }>;
-      const { data: orderRows, error } = await (supabase.from("kitchen_orders" as any) as any)
+      const { data: orderRows, error } = await supabase.from("kitchen_orders")
         .select("id,tenant_id,branch_id,sale_id,status,notes,created_at")
         .eq("tenant_id", tenantId).eq("branch_id", branchId)
         .in("status", ["new", "preparing", "ready"])
@@ -76,7 +76,7 @@ function KitchenPage() {
       const saleIds = orders.map((order) => order.sale_id);
       if (!saleIds.length) return [];
       const [salesResult, itemsResult] = await Promise.all([
-        (supabase.from("sales" as any) as any).select("id,invoice_no,created_at,notes,order_type,table_id,delivery_customer_name,delivery_customer_phone,delivery_address,delivery_fee").in("id", saleIds),
+        supabase.from("sales").select("id,invoice_no,created_at,notes,order_type,table_id,delivery_customer_name,delivery_customer_phone,delivery_address,delivery_fee").in("id", saleIds),
         supabase.from("sale_items").select("sale_id,product_name,quantity").in("sale_id", saleIds),
       ]);
       if (salesResult.error) throw salesResult.error;
@@ -85,7 +85,7 @@ function KitchenPage() {
       const tableIds = [...new Set(sales.map((sale) => sale.table_id).filter((id): id is string => !!id))];
       const tableNames = new Map<string, string>();
       if (tableIds.length) {
-        const { data: tableRows, error: tableError } = await (supabase.from("restaurant_tables" as any) as any)
+        const { data: tableRows, error: tableError } = await supabase.from("restaurant_tables")
           .select("id,name").in("id", tableIds);
         if (tableError) throw tableError;
         for (const table of tableRows ?? []) tableNames.set(table.id, table.name);
@@ -113,7 +113,7 @@ function KitchenPage() {
       startOfDay.setHours(0, 0, 0, 0);
       const statuses = ["new", "preparing", "ready", "delivered"] as const;
       const entries = await Promise.all(statuses.map(async (status) => {
-        const { count, error } = await (supabase.from("kitchen_orders" as any) as any)
+        const { count, error } = await supabase.from("kitchen_orders")
           .select("id", { count: "exact", head: true })
           .eq("tenant_id", tenantId)
           .eq("branch_id", branchId)
