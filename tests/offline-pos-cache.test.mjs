@@ -58,7 +58,8 @@ test("offline POS is draft-only and blocks all sale submission", () => {
   assert.match(pos, /لا يمكن إتمام البيع دون اتصال/);
   assert.match(pos, /if \(!navigator\.onLine\) throw new Error/);
   assert.match(pos, /أضيف المنتج إلى مسودة محلية/);
-  assert.match(pos, /if \(!openSession\.data && \(isOnline \|\| !unlocked\)\)/);
+  assert.match(pos, /if \(!openSession\.data\)/);
+  assert.doesNotMatch(pos, /!openSession\.data && \(isOnline \|\| !unlocked\)/);
 });
 
 test("first service worker activation reloads once to cache the app shell", () => {
