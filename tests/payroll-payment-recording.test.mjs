@@ -33,6 +33,12 @@ test("payroll disbursement is atomic, branch-bound and included in cash close", 
   assert.match(migration, /Paid payroll history is immutable/);
 });
 
+test("customer cash collections increase expected cash while supplier and payroll payments reduce it", () => {
+  assert.match(migration, /\+ coalesce\(\(SELECT sum\(cp\.amount\) FROM public\.customer_payments cp/);
+  assert.match(migration, /- coalesce\(\(SELECT sum\(sp\.amount\) FROM public\.supplier_payments sp/);
+  assert.match(migration, /- coalesce\(\(SELECT sum\(pr\.total_net\) FROM public\.payroll_runs pr/);
+});
+
 test("legacy paid payroll runs are explicitly identified instead of inventing missing payment details", () => {
   assert.match(ui, /سجل دفع قديم؛ لم تُحفظ فيه طريقة الصرف أو مرجعه/);
 });
