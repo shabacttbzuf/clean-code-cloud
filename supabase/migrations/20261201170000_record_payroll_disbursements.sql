@@ -37,13 +37,25 @@ BEGIN
          round(coalesce(sum(pi.bonuses_total), 0), 2),
          round(coalesce(sum(pi.deductions_total), 0), 2),
          count(*) FILTER (
-           WHERE round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
+           WHERE pi.gross::text IN ('NaN', 'Infinity', '-Infinity')
+              OR pi.net::text IN ('NaN', 'Infinity', '-Infinity')
+              OR pi.bonuses_total::text IN ('NaN', 'Infinity', '-Infinity')
+              OR pi.deductions_total::text IN ('NaN', 'Infinity', '-Infinity')
+              OR round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
          )::integer
     INTO v_item_count, v_items_gross, v_items_net,
          v_items_bonuses, v_items_deductions, v_invalid_items
   FROM public.payroll_items pi
   WHERE pi.payroll_run_id = _run_id
     AND pi.tenant_id = _tenant_id;
+
+  IF v_run.total_gross::text IN ('NaN', 'Infinity', '-Infinity')
+     OR v_run.total_net::text IN ('NaN', 'Infinity', '-Infinity')
+     OR v_run.total_bonuses::text IN ('NaN', 'Infinity', '-Infinity')
+     OR v_run.total_deductions::text IN ('NaN', 'Infinity', '-Infinity') THEN
+    RAISE EXCEPTION 'Payroll run contains a non-finite total'
+      USING ERRCODE = '23514';
+  END IF;
 
   IF v_item_count = 0 THEN
     RAISE EXCEPTION 'Payroll cannot be paid without employee item snapshots'
@@ -71,6 +83,35 @@ ALTER TABLE public.payroll_runs
   ADD COLUMN cash_session_id uuid;
 
 ALTER TABLE public.payroll_runs
+  ADD CONSTRAINT payroll_runs_id_tenant_id_key UNIQUE (id, tenant_id);
+
+ALTER TABLE public.expenses
+  ADD COLUMN payroll_run_id uuid,
+  ADD COLUMN payment_method public.payment_method,
+  ADD COLUMN cash_session_id uuid,
+  ADD COLUMN payment_reference text;
+
+ALTER TABLE public.expenses
+  ADD CONSTRAINT expenses_payroll_run_tenant_fkey
+    FOREIGN KEY (payroll_run_id, tenant_id)
+    REFERENCES public.payroll_runs(id, tenant_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT expenses_cash_session_scope_fkey
+    FOREIGN KEY (cash_session_id, tenant_id, branch_id)
+    REFERENCES public.cash_sessions(id, tenant_id, branch_id) ON DELETE RESTRICT,
+  ADD CONSTRAINT expenses_payroll_payment_details_check CHECK (
+    (payroll_run_id IS NULL AND payment_method IS NULL AND cash_session_id IS NULL AND payment_reference IS NULL)
+    OR (payroll_run_id IS NOT NULL AND payment_method = 'cash' AND cash_session_id IS NOT NULL AND payment_reference IS NULL)
+    OR (payroll_run_id IS NOT NULL AND payment_method IN ('card', 'transfer') AND cash_session_id IS NULL AND payment_reference IS NOT NULL)
+  ),
+  ADD CONSTRAINT expenses_payment_reference_length CHECK (
+    payment_reference IS NULL OR length(payment_reference) <= 120
+  );
+
+CREATE UNIQUE INDEX expenses_tenant_payroll_run_unique
+  ON public.expenses(tenant_id, payroll_run_id)
+  WHERE payroll_run_id IS NOT NULL;
+
+ALTER TABLE public.payroll_runs
   ADD CONSTRAINT payroll_runs_paid_by_fkey
     FOREIGN KEY (paid_by) REFERENCES auth.users(id) ON DELETE RESTRICT,
   ADD CONSTRAINT payroll_runs_cash_session_scope_fkey
@@ -80,6 +121,39 @@ ALTER TABLE public.payroll_runs
     CHECK (payment_method IS NULL OR payment_method IN ('cash', 'card', 'transfer')),
   ADD CONSTRAINT payroll_runs_payment_reference_length
     CHECK (payment_reference IS NULL OR length(payment_reference) <= 120);
+
+CREATE OR REPLACE FUNCTION private.guard_payroll_expense_history()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, pg_temp
+AS $function$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    IF OLD.payroll_run_id IS NOT NULL THEN
+      RAISE EXCEPTION 'Payroll expense history is immutable; record a compensating transaction instead'
+        USING ERRCODE = '55000';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  IF OLD.payroll_run_id IS NOT NULL OR NEW.payroll_run_id IS NOT NULL THEN
+    IF to_jsonb(NEW) IS DISTINCT FROM to_jsonb(OLD) THEN
+      RAISE EXCEPTION 'Payroll expense history is immutable; record a compensating transaction instead'
+        USING ERRCODE = '55000';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.guard_payroll_expense_history()
+  FROM PUBLIC, anon, authenticated, service_role;
+
+DROP TRIGGER IF EXISTS expenses_zz_guard_payroll_history ON public.expenses;
+CREATE TRIGGER expenses_zz_guard_payroll_history
+  BEFORE UPDATE OR DELETE ON public.expenses
+  FOR EACH ROW EXECUTE FUNCTION private.guard_payroll_expense_history();
 
 CREATE OR REPLACE FUNCTION private.guard_payroll_paid_transition()
 RETURNS trigger
@@ -198,6 +272,12 @@ DECLARE
   v_actor uuid := auth.uid();
   v_run public.payroll_runs%rowtype;
   v_reference text := nullif(btrim(_payment_reference), '');
+  v_expense_category_id uuid;
+  v_expense_id uuid;
+  v_expense_amount numeric;
+  v_expense_method public.payment_method;
+  v_expense_session_id uuid;
+  v_expense_reference text;
 BEGIN
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'Authentication required' USING ERRCODE = '42501';
@@ -232,14 +312,18 @@ BEGIN
   END IF;
 
   IF v_run.status = 'paid' THEN
-    IF v_run.paid_by = v_actor
-       AND v_run.payment_method = _payment_method
+    IF v_run.payment_method = _payment_method
        AND v_run.cash_session_id IS NOT DISTINCT FROM _cash_session_id
        AND v_run.payment_reference IS NOT DISTINCT FROM v_reference THEN
+      SELECT e.id INTO v_expense_id
+        FROM public.expenses e
+       WHERE e.tenant_id = _tenant_id
+         AND e.payroll_run_id = _run_id;
       RETURN jsonb_build_object(
         'run_id', v_run.id,
         'status', v_run.status,
         'paid_at', v_run.paid_at,
+        'expense_id', v_expense_id,
         'already_paid', true
       );
     END IF;
@@ -251,13 +335,52 @@ BEGIN
     RAISE EXCEPTION 'Only an approved payroll run can be paid' USING ERRCODE = '55000';
   END IF;
   PERFORM private.assert_payroll_run_reconciled(_tenant_id, _run_id);
-  IF v_run.total_net IS NULL OR v_run.total_net <= 0 OR v_run.total_net = 'NaN'::numeric THEN
+  IF v_run.total_net IS NULL OR v_run.total_net <= 0 OR v_run.total_net::text IN ('NaN', 'Infinity', '-Infinity') THEN
     RAISE EXCEPTION 'Payroll net amount must be greater than zero' USING ERRCODE = '22023';
   END IF;
 
   IF _payment_method = 'cash' THEN
     IF v_run.branch_id IS NULL OR _cash_session_id IS NULL THEN
       RAISE EXCEPTION 'Cash payroll payments require a branch-specific open cash session' USING ERRCODE = '22023';
+    END IF;
+  END IF;
+
+  INSERT INTO public.expense_categories (tenant_id, name, sort_order)
+  VALUES (_tenant_id, 'الرواتب والأجور', 0)
+  ON CONFLICT (tenant_id, name) DO NOTHING;
+
+  SELECT ec.id INTO v_expense_category_id
+    FROM public.expense_categories ec
+   WHERE ec.tenant_id = _tenant_id
+     AND ec.name = 'الرواتب والأجور';
+
+  INSERT INTO public.expenses (
+    tenant_id, branch_id, category_id, user_id, amount, description, paid_at,
+    payroll_run_id, payment_method, cash_session_id, payment_reference
+  ) VALUES (
+    _tenant_id, v_run.branch_id, v_expense_category_id, v_actor, v_run.total_net,
+    format('صرف رواتب شهر %s/%s', lpad(v_run.period_month::text, 2, '0'), v_run.period_year),
+    current_date, v_run.id, _payment_method, _cash_session_id, v_reference
+  )
+  ON CONFLICT (tenant_id, payroll_run_id) WHERE payroll_run_id IS NOT NULL
+  DO NOTHING
+  RETURNING id INTO v_expense_id;
+
+  IF v_expense_id IS NULL THEN
+    SELECT e.id, e.amount, e.payment_method, e.cash_session_id, e.payment_reference
+      INTO v_expense_id, v_expense_amount, v_expense_method,
+           v_expense_session_id, v_expense_reference
+      FROM public.expenses e
+     WHERE e.tenant_id = _tenant_id
+       AND e.payroll_run_id = _run_id
+     FOR UPDATE;
+    IF NOT FOUND
+       OR v_expense_amount IS DISTINCT FROM v_run.total_net
+       OR v_expense_method IS DISTINCT FROM _payment_method
+       OR v_expense_session_id IS DISTINCT FROM _cash_session_id
+       OR v_expense_reference IS DISTINCT FROM v_reference THEN
+      RAISE EXCEPTION 'Existing payroll expense does not match the requested disbursement'
+        USING ERRCODE = '23514';
     END IF;
   END IF;
 
@@ -276,6 +399,7 @@ BEGIN
     'run_id', v_run.id,
     'status', 'paid',
     'paid_at', now(),
+    'expense_id', v_expense_id,
     'already_paid', false
   );
 END;
