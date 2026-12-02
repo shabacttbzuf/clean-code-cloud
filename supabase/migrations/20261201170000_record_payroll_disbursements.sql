@@ -297,7 +297,7 @@ BEGIN
       - coalesce((SELECT sum(sp.amount) FROM public.supplier_payments sp
         WHERE sp.cash_session_id = v_session.id AND sp.tenant_id = v_session.tenant_id
           AND sp.branch_id = v_session.branch_id AND sp.payment_method = 'cash'), 0)
-      - coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
+      + coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
         WHERE cp.cash_session_id = v_session.id AND cp.tenant_id = v_session.tenant_id
           AND cp.branch_id = v_session.branch_id AND cp.method = 'cash'), 0)
       - coalesce((SELECT sum(pr.total_net) FROM public.payroll_runs pr
