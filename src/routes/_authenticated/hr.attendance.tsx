@@ -115,7 +115,9 @@ function AttendancePage() {
       const hours = checkOut ? Math.max(0, (new Date(checkOut).getTime() - new Date(checkIn).getTime()) / 3600000) : 0;
       const { error } = await supabase.from("attendance").upsert({
         tenant_id: tenantId!, employee_id: employeeId, date,
-        status: existing?.status ?? "present", check_in: checkIn, check_out: checkOut,
+        status: existing && ["absent", "absent_excused", "absent_unexcused", "weekly_holiday", "official_holiday", "annual_leave", "sick_leave", "suspended", "leave", "holiday"].includes(existing.status)
+          ? "present" : existing?.status ?? "present",
+        check_in: checkIn, check_out: checkOut,
         hours_worked: hours,
         is_late: existing?.is_late === true || (existing?.late_minutes ?? 0) > 0,
         late_minutes: existing?.late_minutes ?? 0,
@@ -298,7 +300,25 @@ function AttendanceDialog({ defaultDate, employees, onSubmit, pending }: {
         <div className="grid grid-cols-2 gap-3">
           <div className="space-y-2"><Label>التاريخ</Label><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
           <div className="space-y-2"><Label>الحالة</Label>
-            <Select value={status} onValueChange={setStatus}>
+            <Select value={status} onValueChange={(nextStatus) => {
+              const noWork = ["absent", "absent_excused", "absent_unexcused", "weekly_holiday", "official_holiday", "annual_leave", "sick_leave", "suspended", "leave", "holiday"];
+              const previousWasNoWork = noWork.includes(status);
+              setStatus(nextStatus);
+              if (noWork.includes(nextStatus)) {
+                setCi("");
+                setCo("");
+                setLateMinutes("0");
+                setEarlyLeaveMinutes("0");
+                setOvertimeHours("0");
+              } else if (previousWasNoWork) {
+                setCi("09:00");
+                setCo(nextStatus === "half_day" ? "13:00" : "17:00");
+              } else if (nextStatus === "half_day" && co === "17:00") {
+                setCo("13:00");
+              } else if (status === "half_day" && co === "13:00" && nextStatus === "present") {
+                setCo("17:00");
+              }
+            }}>
               <SelectTrigger><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="present">حاضر</SelectItem>
