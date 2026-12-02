@@ -64,13 +64,16 @@ function ReportsPage() {
   const [groupBy, setGroupBy] = useState<"day" | "month" | "year">("day");
   const [companyId, setCompanyId] = useState(membership?.company_id ?? "all");
   const [branchId, setBranchId] = useState("all");
+  const isTenantWideOwner = membership?.role === "owner"
+    && membership.company_id === null
+    && membership.branch_id === null;
   const companiesQuery = useQuery<Array<{ id: string; name: string }>>({
-    queryKey: ["report-companies", tenantId, userId, isSuperOwner, membership?.company_id],
+    queryKey: ["report-companies", tenantId, userId, isSuperOwner, membership?.company_id, isTenantWideOwner],
     queryFn: async () => {
       if (!tenantId) return [];
       let query = supabase.from("companies").select("id,name").eq("tenant_id", tenantId).order("name");
       if (!isSuperOwner && membership?.company_id) query = query.eq("id", membership.company_id);
-      else if (!isSuperOwner) return [];
+      else if (!isSuperOwner && !isTenantWideOwner) return [];
       const { data, error } = await query;
       if (error) throw error;
       return data ?? [];
@@ -80,9 +83,9 @@ function ReportsPage() {
   useEffect(() => {
     if (!isSuperOwner && membership?.company_id && companyId !== membership.company_id) setCompanyId(membership.company_id);
   }, [isSuperOwner, membership?.company_id, companyId]);
-  const branchesQuery = useQuery<Array<{ id: string; name: string }>>({ queryKey: ["report-branches", tenantId, userId, companyId, membership?.company_id, membership?.branch_id, isSuperOwner],
+  const branchesQuery = useQuery<Array<{ id: string; name: string }>>({ queryKey: ["report-branches", tenantId, userId, companyId, membership?.company_id, membership?.branch_id, isSuperOwner, isTenantWideOwner],
     queryFn: async () => {
-      if (!isSuperOwner && !membership?.branch_id && !membership?.company_id) return [];
+      if (!isSuperOwner && !isTenantWideOwner && !membership?.branch_id && !membership?.company_id) return [];
       let query = supabase.from("branches").select("id,name").eq("tenant_id", tenantId!).order("name");
       if (!isSuperOwner && membership?.branch_id) query = query.eq("id", membership.branch_id);
       else if (companyId !== "all") query = query.eq("company_id", companyId);
