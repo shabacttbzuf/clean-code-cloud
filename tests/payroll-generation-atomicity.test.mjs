@@ -66,6 +66,9 @@ test("attendance statuses and minute/hour inputs are accepted and consumed by pa
   }
   assert.match(migration, /v_total_late_minutes \+ v_total_early_leave_minutes/);
   assert.match(attendance, /endMinutes \+= 24 \* 60/);
+  assert.match(attendance, /noWork\.includes\(nextStatus\)/);
+  assert.match(attendance, /nextStatus === "half_day" \? "13:00" : "17:00"/);
+  assert.match(attendance, /\? "present" : existing\?\.status \?\? "present"/);
 });
 
 test("payroll run, items, totals, and bonus/deduction links are written inside one function", () => {
