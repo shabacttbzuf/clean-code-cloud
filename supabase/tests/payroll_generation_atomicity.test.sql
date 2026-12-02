@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(18);
+SELECT plan(19);
 
 SELECT ok(
   to_regprocedure('private.run_monthly_payroll(uuid,uuid,integer,integer)') IS NOT NULL,
@@ -99,6 +99,15 @@ SELECT ok(
    WHERE conrelid = 'public.attendance'::regclass
      AND conname = 'attendance_status_check'),
   'attendance database constraint accepts every supported manual status'
+);
+
+SELECT ok(
+  EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.attendance'::regclass
+      AND conname = 'attendance_payroll_inputs_nonnegative_check'
+  ),
+  'attendance time and overtime inputs are constrained to nonnegative values'
 );
 
 SELECT ok(
