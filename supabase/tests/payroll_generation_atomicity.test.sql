@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(19);
+SELECT plan(20);
 
 SELECT ok(
   to_regprocedure('private.run_monthly_payroll(uuid,uuid,integer,integer)') IS NOT NULL,
