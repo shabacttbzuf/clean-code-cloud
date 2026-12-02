@@ -58,6 +58,7 @@ test("payroll rejects unsupported salary types and negative source amounts", () 
 test("approved paid leave is included in daily and hourly payroll earnings", () => {
   assert.match(migration, /lr\.status = 'approved'/);
   assert.match(migration, /lt\.is_paid/);
+  assert.match(migration, /FOR SHARE OF lr, lt/);
   assert.match(migration, /v_present_days \+ v_paid_leave_days/);
   assert.match(migration, /v_paid_leave_days \* v_working_hours_per_day/);
 });
