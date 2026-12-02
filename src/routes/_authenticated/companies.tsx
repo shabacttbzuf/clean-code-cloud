@@ -101,7 +101,7 @@ function CompaniesPage() {
             <CardContent className="space-y-2 p-4">
               <div className="flex items-start justify-between">
                 <div>
-                  <Link to="/companies/$companyId" params={{ companyId: c.id }} className="font-semibold text-primary hover:underline">{c.name}</Link>
+                  <Link to="/companies/$companyId" params={(previous) => ({ ...previous, companyId: c.id })} className="font-semibold text-primary hover:underline">{c.name}</Link>
                   {c.legal_name && <div className="text-xs text-muted-foreground">{c.legal_name}</div>}
                 </div>
                 <Badge variant={c.is_active ? "default" : "secondary"}>{c.is_active ? "نشطة" : "موقوفة"}</Badge>
