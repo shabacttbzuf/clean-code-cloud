@@ -33,6 +33,16 @@ test("payroll disbursement is atomic, branch-bound and included in cash close", 
   assert.match(migration, /Paid payroll history is immutable/);
 });
 
+test("payroll disbursement creates one immutable expense record", () => {
+  assert.match(migration, /ADD COLUMN payroll_run_id uuid/);
+  assert.match(migration, /expenses_tenant_payroll_run_unique/);
+  assert.match(migration, /INSERT INTO public\.expenses/);
+  assert.match(migration, /'الرواتب والأجور'/);
+  assert.match(migration, /CREATE TRIGGER expenses_zz_guard_payroll_history/);
+  assert.match(migration, /'expense_id', v_expense_id/);
+  assert.match(migration, /ON CONFLICT \(tenant_id, payroll_run_id\)/);
+});
+
 test("payroll cannot be paid unless all employee snapshots reconcile with run totals", () => {
   assert.match(migration, /CREATE OR REPLACE FUNCTION private\.assert_payroll_run_reconciled/);
   assert.match(migration, /Payroll cannot be paid without employee item snapshots/);
