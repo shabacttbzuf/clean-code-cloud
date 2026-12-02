@@ -27,8 +27,9 @@ SELECT ok(
 );
 
 SELECT ok(
-  has_function_privilege('authenticated', 'private.compute_cash_session_expected_balance(uuid)'::regprocedure, 'EXECUTE'),
-  'Public invoker wrapper can call the private aggregate implementation'
+  has_function_privilege('authenticated', 'private.compute_cash_session_expected_balance(uuid)'::regprocedure, 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'private.compute_cash_session_expected_balance(uuid)'::regprocedure, 'EXECUTE'),
+  'Authenticated invoker can call the scope-checked private aggregate; anon cannot'
 );
 
 SELECT ok(
