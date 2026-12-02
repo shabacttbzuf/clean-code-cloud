@@ -20251,6 +20251,14 @@ BEGIN
        OR COALESCE(v_employee.working_hours_per_day::text, '') IN ('NaN', 'Infinity', '-Infinity') THEN
       RAISE EXCEPTION 'Non-finite salary configuration for employee %', v_employee.id USING ERRCODE = '22003';
     END IF;
+    IF v_base_monthly < 0
+       OR COALESCE(v_employee.daily_salary, 0) < 0
+       OR COALESCE(v_employee.hourly_salary, 0) < 0
+       OR COALESCE(v_employee.working_days_per_month, 26) < 0
+       OR COALESCE(v_employee.working_hours_per_day, 8) < 0 THEN
+      RAISE EXCEPTION 'Negative salary or working-time configuration for employee %', v_employee.id
+        USING ERRCODE = '22023';
+    END IF;
     v_working_days := GREATEST(1, COALESCE(NULLIF(v_employee.working_days_per_month, 0), 26));
     v_working_hours_per_day := GREATEST(1, COALESCE(NULLIF(v_employee.working_hours_per_day, 0), 8));
     v_daily_rate := COALESCE(NULLIF(v_employee.daily_salary, 0), v_base_monthly / v_working_days);
@@ -20260,6 +20268,10 @@ BEGIN
       RAISE EXCEPTION 'Non-finite calculated salary rate for employee %', v_employee.id USING ERRCODE = '22003';
     END IF;
     v_salary_type := COALESCE(v_employee.salary_type, 'monthly');
+    IF v_salary_type NOT IN ('monthly', 'daily', 'hourly') THEN
+      RAISE EXCEPTION 'Unsupported salary type for employee %', v_employee.id
+        USING ERRCODE = '22023';
+    END IF;
 
     v_bonus_ids := ARRAY[]::uuid[];
     v_deduction_ids := ARRAY[]::uuid[];
@@ -20281,6 +20293,9 @@ BEGIN
       IF v_bonus.amount::text IN ('NaN', 'Infinity', '-Infinity') THEN
         RAISE EXCEPTION 'Non-finite bonus amount for employee %', v_employee.id USING ERRCODE = '22003';
       END IF;
+      IF v_bonus.amount < 0 THEN
+        RAISE EXCEPTION 'Bonus amount cannot be negative for employee %', v_employee.id USING ERRCODE = '22023';
+      END IF;
       v_bonus_ids := array_append(v_bonus_ids, v_bonus.id);
       v_bonus_details := v_bonus_details || jsonb_build_array(jsonb_build_object(
         'id', v_bonus.id, 'amount', v_bonus.amount, 'reason', v_bonus.reason,
@@ -20301,6 +20316,9 @@ BEGIN
     LOOP
       IF v_deduction.amount::text IN ('NaN', 'Infinity', '-Infinity') THEN
         RAISE EXCEPTION 'Non-finite deduction amount for employee %', v_employee.id USING ERRCODE = '22003';
+      END IF;
+      IF v_deduction.amount < 0 THEN
+        RAISE EXCEPTION 'Deduction amount cannot be negative for employee %', v_employee.id USING ERRCODE = '22023';
       END IF;
       v_deduction_ids := array_append(v_deduction_ids, v_deduction.id);
       v_deduction_details := v_deduction_details || jsonb_build_array(jsonb_build_object(
@@ -20332,6 +20350,12 @@ BEGIN
          OR COALESCE(v_attendance.late_minutes, 0)::text IN ('NaN', 'Infinity', '-Infinity')
          OR COALESCE(v_attendance.overtime_hours, 0)::text IN ('NaN', 'Infinity', '-Infinity') THEN
         RAISE EXCEPTION 'Non-finite attendance value for employee %', v_employee.id USING ERRCODE = '22003';
+      END IF;
+      IF v_attendance.hours_worked < 0
+         OR COALESCE(v_attendance.late_minutes, 0) < 0
+         OR COALESCE(v_attendance.overtime_hours, 0) < 0 THEN
+        RAISE EXCEPTION 'Negative attendance values are not valid for employee %', v_employee.id
+          USING ERRCODE = '22023';
       END IF;
 
       IF v_attendance.status = 'present' THEN
