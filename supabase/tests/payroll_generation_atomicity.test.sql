@@ -113,6 +113,7 @@ SELECT ok(
 SELECT ok(
   (SELECT position('lr.status = ''approved''' in prosrc) > 0
       AND position('lt.is_paid' in prosrc) > 0
+      AND position('FOR SHARE OF lr, lt' in prosrc) > 0
       AND position('v_paid_leave_days' in prosrc) > 0
    FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
   'approved leave type paid flag controls daily and hourly payroll earnings'
