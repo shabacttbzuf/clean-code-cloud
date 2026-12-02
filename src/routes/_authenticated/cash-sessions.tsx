@@ -111,7 +111,7 @@ function CashSessionsPage() {
           .eq("branch_id", closingId.branch_id)
           .eq("cash_session_id", closingId.id)
           .eq("payment_method", "cash"),
-        (supabase.from("customer_payments" as any) as any)
+        supabase.from("customer_payments")
           .select("amount")
           .eq("tenant_id", tenantId!)
           .eq("branch_id", closingId.branch_id)
