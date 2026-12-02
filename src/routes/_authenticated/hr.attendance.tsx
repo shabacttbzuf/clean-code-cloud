@@ -18,7 +18,7 @@ export const Route = createFileRoute("/_authenticated/hr/attendance")({
   component: AttendancePage,
 });
 
-type Row = { id: string; employee_id: string; date: string; check_in: string | null; check_out: string | null; hours_worked: number; is_late: boolean; status: string; notes: string | null };
+type Row = { id: string; employee_id: string; date: string; check_in: string | null; check_out: string | null; hours_worked: number; is_late: boolean; late_minutes: number | null; early_leave_minutes: number | null; overtime_hours: number | null; status: string; notes: string | null };
 type Employee = { id: string; full_name: string };
 
 const statusLabels: Record<string, string> = {
@@ -116,7 +116,12 @@ function AttendancePage() {
       const { error } = await supabase.from("attendance").upsert({
         tenant_id: tenantId!, employee_id: employeeId, date,
         status: existing?.status ?? "present", check_in: checkIn, check_out: checkOut,
-        hours_worked: hours, notes: existing?.notes ?? null,
+        hours_worked: hours,
+        is_late: (existing?.late_minutes ?? 0) > 0,
+        late_minutes: existing?.late_minutes ?? 0,
+        early_leave_minutes: existing?.early_leave_minutes ?? 0,
+        overtime_hours: existing?.overtime_hours ?? 0,
+        notes: existing?.notes ?? null,
       }, { onConflict: "employee_id,date" });
       if (error) throw error;
     },
@@ -138,22 +143,34 @@ function AttendancePage() {
   };
 
   const create = useMutation({
-    mutationFn: async (v: { employee_id: string; date: string; status: string; check_in: string; check_out: string; notes: string }) => {
+    mutationFn: async (v: { employee_id: string; date: string; status: string; check_in: string; check_out: string; late_minutes: number; early_leave_minutes: number; overtime_hours: number; notes: string }) => {
       const { data: existingRecord, error: existingRecordError } = await supabase.from("attendance")
         .select("id").eq("tenant_id", tenantId!).eq("employee_id", v.employee_id).eq("date", v.date).maybeSingle();
       if (existingRecordError) throw existingRecordError;
       if (existingRecord ? !canEditAttendance : !canCreateAttendance) throw new Error("لا تملك صلاحية إضافة أو تعديل سجلات الحضور.");
       let hours = 0;
+      let checkOutDate = v.date;
       if (v.check_in && v.check_out) {
         const [h1, m1] = v.check_in.split(":").map(Number);
         const [h2, m2] = v.check_out.split(":").map(Number);
-        hours = Math.max(0, (h2 * 60 + m2 - h1 * 60 - m1) / 60);
+        const startMinutes = h1 * 60 + m1;
+        let endMinutes = h2 * 60 + m2;
+        if (endMinutes < startMinutes) {
+          endMinutes += 24 * 60;
+          checkOutDate = new Date(Date.parse(v.date + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
+        }
+        hours = Math.max(0, (endMinutes - startMinutes) / 60);
       }
       const payload: any = {
         tenant_id: tenantId!, employee_id: v.employee_id, date: v.date, status: v.status,
         check_in: v.check_in ? `${v.date}T${v.check_in}:00` : null,
-        check_out: v.check_out ? `${v.date}T${v.check_out}:00` : null,
-        hours_worked: hours, notes: v.notes || null,
+        check_out: v.check_out ? `${checkOutDate}T${v.check_out}:00` : null,
+        hours_worked: hours,
+        is_late: v.late_minutes > 0,
+        late_minutes: v.late_minutes,
+        early_leave_minutes: v.early_leave_minutes,
+        overtime_hours: v.overtime_hours,
+        notes: v.notes || null,
       };
       const { error } = await supabase.from("attendance").upsert(payload, { onConflict: "employee_id,date" });
       if (error) throw error;
@@ -236,7 +253,7 @@ function AttendancePage() {
 
 function AttendanceDialog({ defaultDate, employees, onSubmit, pending }: {
   defaultDate: string; employees: Employee[];
-  onSubmit: (v: { employee_id: string; date: string; status: string; check_in: string; check_out: string; notes: string }) => void;
+  onSubmit: (v: { employee_id: string; date: string; status: string; check_in: string; check_out: string; late_minutes: number; early_leave_minutes: number; overtime_hours: number; notes: string }) => void;
   pending: boolean;
 }) {
   const [emp, setEmp] = useState("");
@@ -244,6 +261,9 @@ function AttendanceDialog({ defaultDate, employees, onSubmit, pending }: {
   const [status, setStatus] = useState("present");
   const [ci, setCi] = useState("09:00");
   const [co, setCo] = useState("17:00");
+  const [lateMinutes, setLateMinutes] = useState("0");
+  const [earlyLeaveMinutes, setEarlyLeaveMinutes] = useState("0");
+  const [overtimeHours, setOvertimeHours] = useState("0");
   const [notes, setNotes] = useState("");
   return (
     <DialogContent>
@@ -251,7 +271,17 @@ function AttendanceDialog({ defaultDate, employees, onSubmit, pending }: {
       <form className="space-y-3" onSubmit={(e) => {
         e.preventDefault();
         if (!emp) { toast.error("اختر موظف"); return; }
-        onSubmit({ employee_id: emp, date, status, check_in: ci, check_out: co, notes });
+        const late = Number(lateMinutes);
+        const early = Number(earlyLeaveMinutes);
+        const overtime = Number(overtimeHours);
+        if (![late, early, overtime].every((value) => Number.isFinite(value) && value >= 0)) {
+          toast.error("أدخل قيماً صحيحة غير سالبة للتأخير والانصراف المبكر والعمل الإضافي.");
+          return;
+        }
+        onSubmit({
+          employee_id: emp, date, status, check_in: ci, check_out: co,
+          late_minutes: late, early_leave_minutes: early, overtime_hours: overtime, notes,
+        });
       }}>
         <div className="space-y-2"><Label>الموظف *</Label>
           <Select value={emp} onValueChange={setEmp}>
@@ -285,6 +315,9 @@ function AttendanceDialog({ defaultDate, employees, onSubmit, pending }: {
           </div>
           <div className="space-y-2"><Label>الدخول</Label><Input type="time" value={ci} onChange={(e) => setCi(e.target.value)} /></div>
           <div className="space-y-2"><Label>الخروج</Label><Input type="time" value={co} onChange={(e) => setCo(e.target.value)} /></div>
+          <div className="space-y-2"><Label>دقائق التأخير</Label><Input type="number" min="0" step="1" value={lateMinutes} onChange={(e) => setLateMinutes(e.target.value)} /></div>
+          <div className="space-y-2"><Label>دقائق الانصراف المبكر</Label><Input type="number" min="0" step="1" value={earlyLeaveMinutes} onChange={(e) => setEarlyLeaveMinutes(e.target.value)} /></div>
+          <div className="space-y-2"><Label>ساعات العمل الإضافي</Label><Input type="number" min="0" step="0.25" value={overtimeHours} onChange={(e) => setOvertimeHours(e.target.value)} /></div>
         </div>
         <DialogFooter>
           <Button type="submit" disabled={pending}>{pending && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}حفظ</Button>
