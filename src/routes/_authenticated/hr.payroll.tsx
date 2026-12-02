@@ -121,6 +121,9 @@ function PayrollPage() {
     },
     onSuccess: (result) => {
       qc.invalidateQueries({ queryKey: ["payroll-runs"] });
+      qc.invalidateQueries({ queryKey: ["expenses"] });
+      qc.invalidateQueries({ queryKey: ["expense-categories-min"] });
+      qc.invalidateQueries({ queryKey: ["dashboard-stats"] });
       setPayingRun(null);
       setPaymentReference("");
       setPaymentCashSessionId("");
