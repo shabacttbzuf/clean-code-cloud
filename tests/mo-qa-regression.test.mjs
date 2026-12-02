@@ -26,6 +26,7 @@ const branchMigration = read("supabase/migrations/20261201070000_allow_tenant_ow
 const serverSupabaseClient = read("src/integrations/supabase/client.server.ts");
 const browserSupabaseClient = read("src/integrations/supabase/client.ts");
 const posAccess = read("src/lib/pos-access.functions.ts");
+const pos = read("src/routes/_authenticated/pos.tsx");
 
 test("date-only values retain their calendar day in a timezone west of UTC", () => {
   const previousTimezone = process.env.TZ;
@@ -152,4 +153,18 @@ test("initial super-owner UUID allowlist is not embedded in the browser route", 
   const bootstrapRoute = read("src/routes/bootstrap-owner.tsx");
   assert.doesNotMatch(bootstrapRoute, /INITIAL_OWNER_ID|bc6e84c8-9f68-473e-b51f-6fef900b779d/);
   assert.match(bootstrapRoute, /bootstrap-first-super-owner/);
+});
+
+
+test("cash session preview reconciles customer collections, supplier payments and payroll with server formula", () => {
+  const cashSessions = read("src/routes/_authenticated/cash-sessions.tsx");
+  assert.match(cashSessions, /from\("customer_payments" as any\)/);
+  assert.match(cashSessions, /from\("supplier_payments"\)/);
+  assert.match(cashSessions, /from\("payroll_runs"\)/);
+  assert.match(cashSessions, /salesCash - cashRefunds - supplierCash \+ customerCash - payrollCash/);
+});
+
+test("POS does not label an offline drafts-only workspace as an open shift", () => {
+  assert.match(pos, /وضع المسودات دون وردية — البيع متوقف/);
+  assert.match(pos, /openSession\.data \?/);
 });
