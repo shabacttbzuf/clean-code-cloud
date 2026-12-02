@@ -10,7 +10,7 @@ test("jsPDF is loaded only when invoice PDF generation is requested", () => {
   assert.match(pdf, /await import\(["']jspdf["']\)/);
   assert.match(pdf, /export async function generateInvoicePDF/);
   assert.match(pdf, /export async function printInvoicePDF/);
-  assert.match(pdf, /export async function downloadInvoicePDF/);
+  assert.match(pdf, /export function downloadInvoicePDF/);
 });
 
 test("Arabic invoice PDF export uses the browser print engine and print-to-PDF flow", () => {
