@@ -172,7 +172,7 @@ export function printInvoiceHTML(
   paper: "58mm" | "80mm" | "A4" = "80mm",
   targetWindow?: Window | null,
   copies = 1,
-  autoPrint = false,
+  autoPrint = true,
 ): boolean {
   const safeCopies = Math.max(1, Math.min(3, Math.floor(Number(copies) || 1)));
   const safeLogoUrl = data.logo_url && isSafeHttpUrl(data.logo_url) ? data.logo_url : null;
@@ -286,7 +286,7 @@ export function printInvoiceHTML(
   <div class="center thanks">شكراً لزيارتكم — نتشرف بخدمتكم مجدداً</div>
   ${platformFooter}
 </div>
-<script>window.onload = function(){ var receipt=document.querySelector(".receipt"); var count=${safeCopies}; for(var i=1;i<count;i++){ var clone=receipt.cloneNode(true); clone.style.pageBreakBefore="always"; document.body.appendChild(clone); } setTimeout(function(){ window.print(); }, 150); };</script>
+<script>window.onload = async function(){ var receipt=document.querySelector(".receipt"); var count=${safeCopies}; for(var i=1;i<count;i++){ var clone=receipt.cloneNode(true); clone.style.pageBreakBefore="always"; document.body.appendChild(clone); } if(${autoPrint ? "true" : "false"}){ if(document.fonts && document.fonts.ready) await document.fonts.ready; setTimeout(function(){ window.print(); }, 150); } };</script>
 </body>
 </html>`;
   const w = targetWindow === undefined
@@ -297,17 +297,6 @@ export function printInvoiceHTML(
   w.document.open();
   w.document.write(html);
   w.document.close();
-  if (autoPrint) {
-    const triggerPrint = () => w.setTimeout(() => {
-      if (!w.closed) {
-        w.focus();
-        w.print();
-      }
-    }, 150);
-    const fontsReady = w.document.fonts?.ready;
-    if (fontsReady) void fontsReady.then(triggerPrint, triggerPrint);
-    else triggerPrint();
-  }
   return true;
 }
 
