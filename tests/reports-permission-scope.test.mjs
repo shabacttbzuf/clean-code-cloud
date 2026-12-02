@@ -27,7 +27,7 @@ test("financial cost and valuation fields require both sales and expense access"
 
 test("report query cache is isolated by user, company, branch, and permission fingerprint", () => {
   assert.ok(reports.includes('queryKey: ["reports", tenantId, userId, membership?.company_id, membership?.branch_id, companyId, isSuperOwner, permissionFingerprint, from, to, branchId]'));
-  assert.ok(reports.includes('queryKey: ["report-branches", tenantId, userId, companyId, membership?.company_id, membership?.branch_id, isSuperOwner]'));
+  assert.ok(reports.includes('queryKey: ["report-branches", tenantId, userId, companyId, membership?.company_id, membership?.branch_id, isSuperOwner, isTenantWideOwner]'));
 });
 
 test("branch-scoped report queries fail closed when the member has no accessible branches", () => {
