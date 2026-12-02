@@ -13582,7 +13582,7 @@ BEGIN
     SELECT coalesce(sum(greatest(
       s.total
       - coalesce((SELECT sum(p.amount) FROM public.payments p WHERE p.sale_id=s.id AND p.tenant_id=s.tenant_id),0)
-      - coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp WHERE cp.sale_id=s.id AND cp.tenant_id=s.tenant_id),0)
+      + coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp WHERE cp.sale_id=s.id AND cp.tenant_id=s.tenant_id),0)
       - coalesce((SELECT sum(r.total) FROM public.sale_refunds r WHERE r.sale_id=s.id AND r.tenant_id=s.tenant_id),0),0
     )),0)
     INTO v_customer_debt
