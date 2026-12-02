@@ -16,7 +16,7 @@ test("jsPDF is loaded only when invoice PDF generation is requested", () => {
 test("Arabic invoice PDF export uses the browser print engine and print-to-PDF flow", () => {
   const downloadFunction = pdf.slice(pdf.indexOf("export function downloadInvoicePDF"));
   assert.match(downloadFunction, /printInvoiceHTML\(data, "A4", undefined, 1, true\)/);
-  assert.match(pdf, /if \(autoPrint\)[\s\S]*w\.print\(\)/);
+  assert.match(pdf, /if\(\$\{autoPrint \? "true" : "false"\}\)[\s\S]*window\.print\(\)/);
   assert.match(pdf, /jsPDF's built-in Helvetica font cannot shape Arabic/);
   assert.match(pdf, /isSafeHttpUrl\(data\.logo_url\)/);
   assert.match(pdf, /escapeAttr\(safeLogoUrl\)/);
