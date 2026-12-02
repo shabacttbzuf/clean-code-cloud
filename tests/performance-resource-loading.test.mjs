@@ -18,6 +18,8 @@ test("Arabic invoice PDF export uses the browser print engine and print-to-PDF f
   assert.match(downloadFunction, /printInvoiceHTML\(data, "A4", undefined, 1, true\)/);
   assert.match(pdf, /if \(autoPrint\)[\s\S]*w\.print\(\)/);
   assert.match(pdf, /jsPDF's built-in Helvetica font cannot shape Arabic/);
+  assert.match(pdf, /isSafeHttpUrl\(data\.logo_url\)/);
+  assert.match(pdf, /escapeAttr\(safeLogoUrl\)/);
 });
 
 test("font bundles include only Arabic Cairo and Latin Inter subsets", () => {
