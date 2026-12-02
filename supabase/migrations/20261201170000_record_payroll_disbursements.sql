@@ -41,6 +41,8 @@ BEGIN
               OR pi.net::text IN ('NaN', 'Infinity', '-Infinity')
               OR pi.bonuses_total::text IN ('NaN', 'Infinity', '-Infinity')
               OR pi.deductions_total::text IN ('NaN', 'Infinity', '-Infinity')
+              OR pi.gross < 0 OR pi.net < 0
+              OR pi.bonuses_total < 0 OR pi.deductions_total < 0
               OR round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
          )::integer
     INTO v_item_count, v_items_gross, v_items_net,
@@ -52,7 +54,9 @@ BEGIN
   IF v_run.total_gross::text IN ('NaN', 'Infinity', '-Infinity')
      OR v_run.total_net::text IN ('NaN', 'Infinity', '-Infinity')
      OR v_run.total_bonuses::text IN ('NaN', 'Infinity', '-Infinity')
-     OR v_run.total_deductions::text IN ('NaN', 'Infinity', '-Infinity') THEN
+     OR v_run.total_deductions::text IN ('NaN', 'Infinity', '-Infinity')
+     OR v_run.total_gross < 0 OR v_run.total_net < 0
+     OR v_run.total_bonuses < 0 OR v_run.total_deductions < 0 THEN
     RAISE EXCEPTION 'Payroll run contains a non-finite total'
       USING ERRCODE = '23514';
   END IF;
