@@ -19941,8 +19941,6 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201030000_atomic_payroll_generation.sql
--- =====================================================================
-
 -- Generate a payroll run, its items, and bonus/deduction links in one transaction.
 -- The authenticated actor and company/branch scope are revalidated in the database.
 BEGIN;
@@ -19991,6 +19989,11 @@ DECLARE
   v_attendance record;
   v_existing_created_by uuid;
   v_existing_run_id uuid;
+  v_existing_total_gross numeric;
+  v_existing_total_net numeric;
+  v_existing_total_bonuses numeric;
+  v_existing_total_deductions numeric;
+  v_existing_invalid_items integer;
   v_bonus_details jsonb;
   v_deduction_details jsonb;
   v_item_id uuid;
@@ -20127,11 +20130,41 @@ BEGIN
         USING ERRCODE = '23505';
     END IF;
 
-    SELECT count(*)::integer
-      INTO v_employee_count
+    SELECT count(*)::integer,
+           round(coalesce(sum(pi.gross), 0), 2),
+           round(coalesce(sum(pi.net), 0), 2),
+           round(coalesce(sum(pi.bonuses_total), 0), 2),
+           round(coalesce(sum(pi.deductions_total), 0), 2),
+           count(*) FILTER (
+             WHERE round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
+           )::integer
+      INTO v_employee_count,
+           v_existing_total_gross,
+           v_existing_total_net,
+           v_existing_total_bonuses,
+           v_existing_total_deductions,
+           v_existing_invalid_items
     FROM public.payroll_items pi
     WHERE pi.tenant_id = _tenant_id
       AND pi.payroll_run_id = v_run_id;
+
+    IF v_employee_count = 0 THEN
+      RAISE EXCEPTION 'Existing payroll cycle % has no employee snapshots; reconcile it before retrying', v_run_id
+        USING ERRCODE = '23514';
+    END IF;
+
+    IF round((SELECT pr.total_gross FROM public.payroll_runs pr WHERE pr.id = v_run_id AND pr.tenant_id = _tenant_id), 2)
+         IS DISTINCT FROM v_existing_total_gross
+       OR round((SELECT pr.total_net FROM public.payroll_runs pr WHERE pr.id = v_run_id AND pr.tenant_id = _tenant_id), 2)
+         IS DISTINCT FROM v_existing_total_net
+       OR round((SELECT pr.total_bonuses FROM public.payroll_runs pr WHERE pr.id = v_run_id AND pr.tenant_id = _tenant_id), 2)
+         IS DISTINCT FROM v_existing_total_bonuses
+       OR round((SELECT pr.total_deductions FROM public.payroll_runs pr WHERE pr.id = v_run_id AND pr.tenant_id = _tenant_id), 2)
+         IS DISTINCT FROM v_existing_total_deductions
+       OR v_existing_invalid_items > 0 THEN
+      RAISE EXCEPTION 'Existing payroll cycle % has inconsistent totals or item calculations; reconcile it before retrying', v_run_id
+        USING ERRCODE = '23514';
+    END IF;
 
     RETURN jsonb_build_object(
       'run_id', v_run_id,
@@ -20435,7 +20468,6 @@ GRANT EXECUTE ON FUNCTION public.run_monthly_payroll(uuid, uuid, integer, intege
   TO authenticated;
 
 COMMIT;
-
 
 -- END MIGRATION: 20261201030000_atomic_payroll_generation.sql
 
@@ -21414,8 +21446,6 @@ commit;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
--- =====================================================================
-
 -- Preserve payroll calculation snapshots when a run is rejected.
 -- Compensation source rows are released for a corrected rerun, but historical
 -- payroll_items and the rejected run's totals/details remain immutable evidence.
@@ -21533,7 +21563,6 @@ REVOKE ALL ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) FROM au
 GRANT EXECUTE ON FUNCTION public.reject_payroll_run(uuid, uuid, text, uuid) TO service_role;
 
 COMMIT;
-
 
 -- END MIGRATION: 20261201080000_preserve_rejected_payroll_history.sql
 
@@ -23185,11 +23214,71 @@ COMMIT;
 
 -- =====================================================================
 -- SOURCE MIGRATION: 20261201170000_record_payroll_disbursements.sql
--- =====================================================================
-
 -- Record the actual payroll disbursement atomically with the paid state.
 -- Cash disbursements are included in cash-session close calculations.
 BEGIN;
+
+-- One authoritative reconciliation check is shared by the RPC and trigger,
+-- preventing both normal and direct status updates from paying corrupt runs.
+CREATE OR REPLACE FUNCTION private.assert_payroll_run_reconciled(
+  _tenant_id uuid,
+  _run_id uuid
+)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, private, auth, pg_temp
+AS $function$
+DECLARE
+  v_run public.payroll_runs%rowtype;
+  v_item_count integer;
+  v_items_gross numeric;
+  v_items_net numeric;
+  v_items_bonuses numeric;
+  v_items_deductions numeric;
+  v_invalid_items integer;
+BEGIN
+  SELECT * INTO v_run
+    FROM public.payroll_runs
+   WHERE id = _run_id
+     AND tenant_id = _tenant_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Payroll run not found in the requested tenant'
+      USING ERRCODE = 'P0002';
+  END IF;
+
+  SELECT count(*)::integer,
+         round(coalesce(sum(pi.gross), 0), 2),
+         round(coalesce(sum(pi.net), 0), 2),
+         round(coalesce(sum(pi.bonuses_total), 0), 2),
+         round(coalesce(sum(pi.deductions_total), 0), 2),
+         count(*) FILTER (
+           WHERE round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
+         )::integer
+    INTO v_item_count, v_items_gross, v_items_net,
+         v_items_bonuses, v_items_deductions, v_invalid_items
+  FROM public.payroll_items pi
+  WHERE pi.payroll_run_id = _run_id
+    AND pi.tenant_id = _tenant_id;
+
+  IF v_item_count = 0 THEN
+    RAISE EXCEPTION 'Payroll cannot be paid without employee item snapshots'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF v_items_gross IS DISTINCT FROM round(v_run.total_gross, 2)
+     OR v_items_net IS DISTINCT FROM round(v_run.total_net, 2)
+     OR v_items_bonuses IS DISTINCT FROM round(v_run.total_bonuses, 2)
+     OR v_items_deductions IS DISTINCT FROM round(v_run.total_deductions, 2)
+     OR v_invalid_items > 0 THEN
+    RAISE EXCEPTION 'Payroll totals must reconcile with employee snapshots before payment'
+      USING ERRCODE = '23514';
+  END IF;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION private.assert_payroll_run_reconciled(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
 
 ALTER TABLE public.payroll_runs
   ADD COLUMN paid_by uuid,
@@ -23251,6 +23340,7 @@ BEGIN
       RAISE EXCEPTION 'Permission denied: payroll.approve'
         USING ERRCODE = '42501';
     END IF;
+    PERFORM private.assert_payroll_run_reconciled(NEW.tenant_id, NEW.id);
     IF NEW.paid_at IS NULL OR NEW.payment_method IS NULL THEN
       RAISE EXCEPTION 'Payroll payment timestamp and method are required'
         USING ERRCODE = '22023';
@@ -23376,6 +23466,7 @@ BEGIN
   IF v_run.status <> 'approved' THEN
     RAISE EXCEPTION 'Only an approved payroll run can be paid' USING ERRCODE = '55000';
   END IF;
+  PERFORM private.assert_payroll_run_reconciled(_tenant_id, _run_id);
   IF v_run.total_net IS NULL OR v_run.total_net <= 0 OR v_run.total_net = 'NaN'::numeric THEN
     RAISE EXCEPTION 'Payroll net amount must be greater than zero' USING ERRCODE = '22023';
   END IF;
@@ -23486,7 +23577,7 @@ BEGIN
       - coalesce((SELECT sum(sp.amount) FROM public.supplier_payments sp
         WHERE sp.cash_session_id = v_session.id AND sp.tenant_id = v_session.tenant_id
           AND sp.branch_id = v_session.branch_id AND sp.payment_method = 'cash'), 0)
-      - coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
+      + coalesce((SELECT sum(cp.amount) FROM public.customer_payments cp
         WHERE cp.cash_session_id = v_session.id AND cp.tenant_id = v_session.tenant_id
           AND cp.branch_id = v_session.branch_id AND cp.method = 'cash'), 0)
       - coalesce((SELECT sum(pr.total_net) FROM public.payroll_runs pr
@@ -23512,13 +23603,10 @@ $function$;
 
 COMMIT;
 
-
 -- END MIGRATION: 20261201170000_record_payroll_disbursements.sql
 
 
 -- SOURCE MIGRATION: 20261201180000_immutable_payroll_financial_history.sql
--- =====================================================================
-
 -- Protect generated and posted payroll snapshots from post-generation edits.
 -- Rejected runs may release source compensation rows only through the trusted
 -- service-role rejection flow, after the item snapshots have been preserved.
@@ -23532,11 +23620,47 @@ SET search_path = pg_catalog, public, private, auth, pg_temp
 AS $function$
 DECLARE
   v_run_status text;
+  v_item_count integer;
+  v_items_gross numeric;
+  v_items_net numeric;
+  v_items_bonuses numeric;
+  v_items_deductions numeric;
+  v_invalid_items integer;
 BEGIN
   IF TG_TABLE_NAME = 'payroll_runs' THEN
     IF TG_OP = 'DELETE' THEN
       RAISE EXCEPTION 'Payroll runs are permanent financial history'
         USING ERRCODE = '55000';
+    END IF;
+
+    IF OLD.status = 'draft' AND NEW.status = 'approved' THEN
+      SELECT count(*)::integer,
+             round(coalesce(sum(pi.gross), 0), 2),
+             round(coalesce(sum(pi.net), 0), 2),
+             round(coalesce(sum(pi.bonuses_total), 0), 2),
+             round(coalesce(sum(pi.deductions_total), 0), 2),
+             count(*) FILTER (
+               WHERE round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
+             )::integer
+        INTO v_item_count, v_items_gross, v_items_net,
+             v_items_bonuses, v_items_deductions, v_invalid_items
+      FROM public.payroll_items pi
+      WHERE pi.payroll_run_id = NEW.id
+        AND pi.tenant_id = NEW.tenant_id;
+
+      IF v_item_count = 0 THEN
+        RAISE EXCEPTION 'Payroll cannot be approved without employee item snapshots'
+          USING ERRCODE = '23514';
+      END IF;
+
+      IF v_items_gross IS DISTINCT FROM round(NEW.total_gross, 2)
+         OR v_items_net IS DISTINCT FROM round(NEW.total_net, 2)
+         OR v_items_bonuses IS DISTINCT FROM round(NEW.total_bonuses, 2)
+         OR v_items_deductions IS DISTINCT FROM round(NEW.total_deductions, 2)
+         OR v_invalid_items > 0 THEN
+        RAISE EXCEPTION 'Payroll totals must match employee item snapshots before approval'
+          USING ERRCODE = '23514';
+      END IF;
     END IF;
 
     IF OLD.status IN ('paid', 'rejected')
@@ -23652,7 +23776,6 @@ COMMENT ON FUNCTION private.guard_payroll_financial_history() IS
   'Prevents edits to paid/rejected payroll runs and snapshots; permits only trusted rejection backfills and compensation unlinking.';
 
 COMMIT;
-
 
 -- END MIGRATION: 20261201180000_immutable_payroll_financial_history.sql
 
