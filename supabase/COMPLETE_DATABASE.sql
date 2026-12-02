@@ -19945,6 +19945,32 @@ COMMIT;
 -- The authenticated actor and company/branch scope are revalidated in the database.
 BEGIN;
 
+-- Align manual attendance choices with the persisted model and payroll inputs.
+ALTER TABLE public.attendance
+  DROP CONSTRAINT IF EXISTS attendance_status_check;
+ALTER TABLE public.attendance
+  ADD CONSTRAINT attendance_status_check CHECK (
+    status = ANY (ARRAY[
+      'present','late','early_leave','overtime','absent','absent_excused',
+      'absent_unexcused','weekly_holiday','official_holiday','annual_leave',
+      'sick_leave','mission','training','suspended','leave','holiday','half_day'
+    ]::text[])
+  ) NOT VALID;
+ALTER TABLE public.attendance
+  VALIDATE CONSTRAINT attendance_status_check;
+
+ALTER TABLE public.attendance
+  DROP CONSTRAINT IF EXISTS attendance_payroll_inputs_nonnegative_check;
+ALTER TABLE public.attendance
+  ADD CONSTRAINT attendance_payroll_inputs_nonnegative_check CHECK (
+    COALESCE(hours_worked, 0) >= 0
+    AND COALESCE(late_minutes, 0) >= 0
+    AND COALESCE(early_leave_minutes, 0) >= 0
+    AND COALESCE(overtime_hours, 0) >= 0
+  ) NOT VALID;
+ALTER TABLE public.attendance
+  VALIDATE CONSTRAINT attendance_payroll_inputs_nonnegative_check;
+
 ALTER TABLE public.payroll_items
   ADD COLUMN IF NOT EXISTS bonus_details jsonb NOT NULL DEFAULT '[]'::jsonb,
   ADD COLUMN IF NOT EXISTS deduction_details jsonb NOT NULL DEFAULT '[]'::jsonb;
@@ -20007,6 +20033,7 @@ DECLARE
   v_leave_days integer;
   v_unexcused_absent integer;
   v_total_late_minutes numeric;
+  v_total_early_leave_minutes numeric;
   v_overtime_hours numeric;
   v_worked_hours numeric;
   v_working_days numeric;
@@ -20334,11 +20361,12 @@ BEGIN
     v_leave_days := 0;
     v_unexcused_absent := 0;
     v_total_late_minutes := 0;
+    v_total_early_leave_minutes := 0;
     v_overtime_hours := 0;
     v_worked_hours := 0;
 
     FOR v_attendance IN
-      SELECT a.status, a.hours_worked, a.late_minutes, a.overtime_hours
+      SELECT a.status, a.hours_worked, a.late_minutes, a.early_leave_minutes, a.overtime_hours
       FROM public.attendance a
       WHERE a.tenant_id = _tenant_id
         AND a.employee_id = v_employee.id
@@ -20348,30 +20376,33 @@ BEGIN
     LOOP
       IF v_attendance.hours_worked::text IN ('NaN', 'Infinity', '-Infinity')
          OR COALESCE(v_attendance.late_minutes, 0)::text IN ('NaN', 'Infinity', '-Infinity')
+         OR COALESCE(v_attendance.early_leave_minutes, 0)::text IN ('NaN', 'Infinity', '-Infinity')
          OR COALESCE(v_attendance.overtime_hours, 0)::text IN ('NaN', 'Infinity', '-Infinity') THEN
         RAISE EXCEPTION 'Non-finite attendance value for employee %', v_employee.id USING ERRCODE = '22003';
       END IF;
       IF v_attendance.hours_worked < 0
          OR COALESCE(v_attendance.late_minutes, 0) < 0
+         OR COALESCE(v_attendance.early_leave_minutes, 0) < 0
          OR COALESCE(v_attendance.overtime_hours, 0) < 0 THEN
         RAISE EXCEPTION 'Negative attendance values are not valid for employee %', v_employee.id
           USING ERRCODE = '22023';
       END IF;
 
-      IF v_attendance.status = 'present' THEN
+      IF v_attendance.status IN ('present','late','early_leave','overtime','mission','training') THEN
         v_present_days := v_present_days + 1;
       ELSIF v_attendance.status = 'half_day' THEN
         v_present_days := v_present_days + 0.5;
         v_half_day_absent := v_half_day_absent + 0.5;
-      ELSIF v_attendance.status = 'holiday' THEN
+      ELSIF v_attendance.status IN ('holiday','weekly_holiday','official_holiday') THEN
         v_holidays := v_holidays + 1;
-      ELSIF v_attendance.status = 'leave' THEN
+      ELSIF v_attendance.status IN ('leave','annual_leave','sick_leave','absent_excused') THEN
         v_leave_days := v_leave_days + 1;
-      ELSIF v_attendance.status = 'absent' THEN
+      ELSIF v_attendance.status IN ('absent','absent_unexcused','suspended') THEN
         v_unexcused_absent := v_unexcused_absent + 1;
       END IF;
 
       v_total_late_minutes := v_total_late_minutes + COALESCE(v_attendance.late_minutes, 0);
+      v_total_early_leave_minutes := v_total_early_leave_minutes + COALESCE(v_attendance.early_leave_minutes, 0);
       v_overtime_hours := v_overtime_hours + COALESCE(v_attendance.overtime_hours, 0);
       v_worked_hours := v_worked_hours + COALESCE(v_attendance.hours_worked, 0);
     END LOOP;
@@ -20391,7 +20422,7 @@ BEGIN
     END;
     v_late_deduction := CASE
       WHEN v_salary_type = 'hourly' THEN 0
-      ELSE round((v_total_late_minutes / 60) * v_hourly_rate, 2)
+      ELSE round(((v_total_late_minutes + v_total_early_leave_minutes) / 60) * v_hourly_rate, 2)
     END;
 
     v_deductions_total := round(v_manual_deductions + v_absence_deduction + v_late_deduction, 2);
