@@ -11,6 +11,7 @@ test("draft payroll approval is blocked unless item snapshots and all totals rec
   assert.match(migration, /OLD\.status = 'draft' AND NEW\.status = 'approved'/);
   assert.match(migration, /Payroll cannot be approved without employee item snapshots/);
   assert.match(migration, /Payroll totals must match employee item snapshots before approval/);
+  assert.match(migration, /pi\.gross < 0 OR pi\.net < 0/);
   assert.match(migration, /v_items_gross IS DISTINCT FROM round\(NEW\.total_gross, 2\)/);
   assert.match(migration, /v_items_net IS DISTINCT FROM round\(NEW\.total_net, 2\)/);
 });
