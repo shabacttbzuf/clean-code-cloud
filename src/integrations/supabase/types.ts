@@ -3033,7 +3033,539 @@ export type Database = {
           },
         ]
       }
-    }
+    
+
+      kitchen_order_events: {
+        Row: {
+          actor_id: string | null
+          branch_id: string
+          created_at: string
+          id: string
+          kitchen_order_id: string
+          new_status: string
+          notes: string | null
+          old_status: string | null
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id?: string | null
+          branch_id: string
+          created_at?: string
+          id?: string
+          kitchen_order_id: string
+          new_status: string
+          notes?: string | null
+          old_status?: string | null
+          tenant_id: string
+        }
+        Update: {
+          actor_id?: string | null
+          branch_id?: string
+          created_at?: string
+          id?: string
+          kitchen_order_id?: string
+          new_status?: string
+          notes?: string | null
+          old_status?: string | null
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kitchen_order_events_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kitchen_order_events_kitchen_order_id_fkey"
+            columns: ["kitchen_order_id"]
+            isOneToOne: false
+            referencedRelation: "kitchen_orders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kitchen_order_events_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+
+      kitchen_orders: {
+        Row: {
+          branch_id: string
+          created_at: string
+          delivered_at: string | null
+          id: string
+          notes: string | null
+          ready_at: string | null
+          sale_id: string
+          status: string
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id: string
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          notes?: string | null
+          ready_at?: string | null
+          sale_id: string
+          status?: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          branch_id?: string
+          created_at?: string
+          delivered_at?: string | null
+          id?: string
+          notes?: string | null
+          ready_at?: string | null
+          sale_id?: string
+          status?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "kitchen_orders_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kitchen_orders_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "kitchen_orders_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "sales_profitability"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "kitchen_orders_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+
+      marketing_ad_placements: {
+        Row: {
+          company_id: string | null
+          created_at: string
+          description: string
+          id: string
+          is_enabled: boolean
+          name_ar: string
+          placement_key: string
+          sort_order: number
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          company_id?: string | null
+          created_at?: string
+          description?: string
+          id?: string
+          is_enabled?: boolean
+          name_ar: string
+          placement_key: string
+          sort_order?: number
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          company_id?: string | null
+          created_at?: string
+          description?: string
+          id?: string
+          is_enabled?: boolean
+          name_ar?: string
+          placement_key?: string
+          sort_order?: number
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "marketing_ad_placements_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "marketing_ad_placements_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+
+      platform_branding: {
+        Row: {
+          brand_name: string
+          enabled: boolean
+          id: boolean
+          logo_url: string | null
+          phone: string | null
+          placement: string
+          promotional_text: string | null
+          updated_at: string
+          updated_by: string | null
+          website_url: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          brand_name?: string
+          enabled?: boolean
+          id?: boolean
+          logo_url?: string | null
+          phone?: string | null
+          placement?: string
+          promotional_text?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          website_url?: string | null
+        }
+        Update: {
+          brand_name?: string
+          enabled?: boolean
+          id?: boolean
+          logo_url?: string | null
+          phone?: string | null
+          placement?: string
+          promotional_text?: string | null
+          updated_at?: string
+          updated_by?: string | null
+          website_url?: string | null
+        }
+        Relationships: []
+      }
+
+      pos_access_credentials: {
+        Row: {
+          created_at: string
+          failed_attempts: number
+          locked_until: string | null
+          password_hash: string
+          password_salt: string
+          tenant_id: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          failed_attempts?: number
+          locked_until?: string | null
+          password_hash: string
+          password_salt: string
+          tenant_id: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          failed_attempts?: number
+          locked_until?: string | null
+          password_hash?: string
+          password_salt?: string
+          tenant_id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "pos_access_credentials_tenant_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+
+      promotion_redemptions: {
+        Row: {
+          branch_id: string
+          company_id: string | null
+          created_at: string
+          discount_amount: number
+          id: string
+          promotion_id: string
+          redeemed_by: string | null
+          sale_id: string
+          tenant_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id: string
+          company_id?: string | null
+          created_at?: string
+          discount_amount: number
+          id?: string
+          promotion_id: string
+          redeemed_by?: string | null
+          sale_id: string
+          tenant_id: string
+        }
+        Update: {
+          branch_id?: string
+          company_id?: string | null
+          created_at?: string
+          discount_amount?: number
+          id?: string
+          promotion_id?: string
+          redeemed_by?: string | null
+          sale_id?: string
+          tenant_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promotion_redemptions_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promotion_redemptions_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promotion_redemptions_promotion_id_fkey"
+            columns: ["promotion_id"]
+            isOneToOne: false
+            referencedRelation: "promotional_offers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promotion_redemptions_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promotion_redemptions_sale_id_fkey"
+            columns: ["sale_id"]
+            isOneToOne: true
+            referencedRelation: "sales_profitability"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "promotion_redemptions_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+
+      promotional_offers: {
+        Row: {
+          branch_id: string | null
+          buy_quantity: number
+          company_id: string | null
+          created_at: string
+          created_by: string | null
+          description: string
+          discount_value: number
+          ends_at: string | null
+          get_quantity: number
+          id: string
+          max_discount: number | null
+          minimum_subtotal: number
+          name: string
+          offer_type: string
+          product_id: string | null
+          reward_product_id: string | null
+          starts_at: string | null
+          status: string
+          tenant_id: string
+          updated_at: string
+          usage_limit: number | null
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id?: string | null
+          buy_quantity?: number
+          company_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          discount_value?: number
+          ends_at?: string | null
+          get_quantity?: number
+          id?: string
+          max_discount?: number | null
+          minimum_subtotal?: number
+          name: string
+          offer_type: string
+          product_id?: string | null
+          reward_product_id?: string | null
+          starts_at?: string | null
+          status?: string
+          tenant_id: string
+          updated_at?: string
+          usage_limit?: number | null
+        }
+        Update: {
+          branch_id?: string | null
+          buy_quantity?: number
+          company_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          description?: string
+          discount_value?: number
+          ends_at?: string | null
+          get_quantity?: number
+          id?: string
+          max_discount?: number | null
+          minimum_subtotal?: number
+          name?: string
+          offer_type?: string
+          product_id?: string | null
+          reward_product_id?: string | null
+          starts_at?: string | null
+          status?: string
+          tenant_id?: string
+          updated_at?: string
+          usage_limit?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "promotional_offers_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promotional_offers_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promotional_offers_product_id_fkey"
+            columns: ["product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promotional_offers_reward_product_id_fkey"
+            columns: ["reward_product_id"]
+            isOneToOne: false
+            referencedRelation: "products"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "promotional_offers_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+
+      restaurant_tables: {
+        Row: {
+          branch_id: string
+          capacity: number
+          created_at: string
+          current_sale_id: string | null
+          id: string
+          name: string
+          section_name: string | null
+          status: string
+          tenant_id: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          branch_id: string
+          capacity?: number
+          created_at?: string
+          current_sale_id?: string | null
+          id?: string
+          name: string
+          section_name?: string | null
+          status?: string
+          tenant_id: string
+          updated_at?: string
+        }
+        Update: {
+          branch_id?: string
+          capacity?: number
+          created_at?: string
+          current_sale_id?: string | null
+          id?: string
+          name?: string
+          section_name?: string | null
+          status?: string
+          tenant_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restaurant_tables_branch_id_fkey"
+            columns: ["branch_id"]
+            isOneToOne: false
+            referencedRelation: "branches"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "restaurant_tables_current_sale_id_fkey"
+            columns: ["current_sale_id"]
+            isOneToOne: false
+            referencedRelation: "sales"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "restaurant_tables_current_sale_id_fkey"
+            columns: ["current_sale_id"]
+            isOneToOne: false
+            referencedRelation: "sales_profitability"
+            referencedColumns: ["sale_id"]
+          },
+          {
+            foreignKeyName: "restaurant_tables_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+}
     Views: {
       sales_profitability: {
         Row: {
@@ -3052,7 +3584,37 @@ export type Database = {
         }
         Relationships: []
       }
-    }
+    
+
+      customer_account_balances: {
+        Row: {
+          customer_id: string | null
+          invoice_count: number | null
+          invoiced_total: number | null
+          outstanding_balance: number | null
+          paid_total: number | null
+          refunded_total: number | null
+          tenant_id: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "sales_customer_tenant_fkey"
+            columns: ["customer_id", "tenant_id"]
+            isOneToOne: false
+            referencedRelation: "customers"
+            referencedColumns: ["id", "tenant_id"]
+          },
+          {
+            foreignKeyName: "sales_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+}
     Functions: {
       adjust_inventory_balance: {
         Args: {
@@ -3417,7 +3979,126 @@ export type Database = {
         Returns: undefined
       }
 
-    }
+    
+
+      close_restaurant_table: {
+        Args: { _table_id: string }
+        Returns: undefined
+      }
+
+      create_sale_with_customer: {
+        Args: {
+          _branch_id: string
+          _cashier_id: string
+          _customer_id: string
+          _discount: number
+          _items: Json
+          _paid_amount: number
+          _paid_method: Database["public"]["Enums"]["payment_method"]
+          _session_id: string
+          _tenant_id: string
+        }
+        Returns: {
+          branch_id: string
+          cashier_id: string
+          created_at: string
+          customer_id: string | null
+          customer_name_snapshot: string | null
+          customer_phone_snapshot: string | null
+          delivery_address: string | null
+          delivery_customer_name: string | null
+          delivery_customer_phone: string | null
+          delivery_fee: number
+          discount: number
+          id: string
+          invoice_no: number
+          notes: string | null
+          order_type: string
+          payment_method: Database["public"]["Enums"]["payment_method"]
+          session_id: string | null
+          status: Database["public"]["Enums"]["sale_status"]
+          subtotal: number
+          table_id: string | null
+          table_name_snapshot: string | null
+          tax_amount: number
+          tenant_id: string
+          total: number
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "sales"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+
+      get_marketing_campaign_analytics: {
+        Args: { _tenant_id: string }
+        Returns: {
+          campaign_id: string
+          clicks: number
+          impressions: number
+        }[]
+      }
+
+      record_marketing_campaign_event: {
+        Args: { _campaign_id: string; _event_type: string }
+        Returns: boolean
+      }
+
+      set_kitchen_order_status: {
+        Args: { _new_status: string; _notes?: string; _order_id: string }
+        Returns: {
+          branch_id: string
+          created_at: string
+          delivered_at: string | null
+          id: string
+          notes: string | null
+          ready_at: string | null
+          sale_id: string
+          status: string
+          tenant_id: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "kitchen_orders"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+
+      set_kitchen_order_status_idempotent: {
+        Args: {
+          _expected_actor_id: string
+          _expected_branch_id: string
+          _expected_tenant_id: string
+          _idempotency_key: string
+          _new_status: string
+          _notes: string
+          _order_id: string
+        }
+        Returns: {
+          branch_id: string
+          created_at: string
+          delivered_at: string | null
+          id: string
+          notes: string | null
+          ready_at: string | null
+          sale_id: string
+          status: string
+          tenant_id: string
+          updated_at: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "kitchen_orders"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+}
     Enums: {
       account_status:
         | "active"
