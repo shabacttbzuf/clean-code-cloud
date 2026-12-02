@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Loader2, ShieldCheck } from "lucide-react";
 
-const INITIAL_OWNER_ID = "bc6e84c8-9f68-473e-b51f-6fef900b779d";
 
 export const Route = createFileRoute("/bootstrap-owner")({
   ssr: false,
@@ -14,7 +13,7 @@ export const Route = createFileRoute("/bootstrap-owner")({
 
 function BootstrapOwnerPage() {
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("سجّل الدخول بالحساب الأول ثم اضغط الزر لإكمال تعيين المالك الأعلى.");
+  const [message, setMessage] = useState("سجّل الدخول بالحساب المصرّح به في إعداد INITIAL_SUPER_OWNER_USER_ID على الخادم ثم أكمل التهيئة.");
 
   async function configureOwner() {
     setBusy(true);
@@ -24,7 +23,6 @@ function BootstrapOwnerPage() {
       if (sessionError) throw sessionError;
       const user = sessionData.session?.user;
       if (!user) throw new Error("يجب تسجيل الدخول أولاً.");
-      if (user.id !== INITIAL_OWNER_ID) throw new Error("هذا الحساب غير مخوّل بتهيئة المالك الأعلى.");
 
       const { data, error } = await supabase.functions.invoke("bootstrap-first-super-owner", {
         method: "POST",
