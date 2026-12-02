@@ -10,7 +10,7 @@ CREATE OR REPLACE FUNCTION private.create_tenant_with_owner(
 RETURNS public.tenants
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, private, pg_temp
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
   v_user_id uuid := auth.uid();
