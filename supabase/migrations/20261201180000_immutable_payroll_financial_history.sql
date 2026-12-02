@@ -11,11 +11,47 @@ SET search_path = pg_catalog, public, private, auth, pg_temp
 AS $function$
 DECLARE
   v_run_status text;
+  v_item_count integer;
+  v_items_gross numeric;
+  v_items_net numeric;
+  v_items_bonuses numeric;
+  v_items_deductions numeric;
+  v_invalid_items integer;
 BEGIN
   IF TG_TABLE_NAME = 'payroll_runs' THEN
     IF TG_OP = 'DELETE' THEN
       RAISE EXCEPTION 'Payroll runs are permanent financial history'
         USING ERRCODE = '55000';
+    END IF;
+
+    IF OLD.status = 'draft' AND NEW.status = 'approved' THEN
+      SELECT count(*)::integer,
+             round(coalesce(sum(pi.gross), 0), 2),
+             round(coalesce(sum(pi.net), 0), 2),
+             round(coalesce(sum(pi.bonuses_total), 0), 2),
+             round(coalesce(sum(pi.deductions_total), 0), 2),
+             count(*) FILTER (
+               WHERE round(pi.net, 2) IS DISTINCT FROM round(pi.gross - pi.deductions_total, 2)
+             )::integer
+        INTO v_item_count, v_items_gross, v_items_net,
+             v_items_bonuses, v_items_deductions, v_invalid_items
+      FROM public.payroll_items pi
+      WHERE pi.payroll_run_id = NEW.id
+        AND pi.tenant_id = NEW.tenant_id;
+
+      IF v_item_count = 0 THEN
+        RAISE EXCEPTION 'Payroll cannot be approved without employee item snapshots'
+          USING ERRCODE = '23514';
+      END IF;
+
+      IF v_items_gross IS DISTINCT FROM round(NEW.total_gross, 2)
+         OR v_items_net IS DISTINCT FROM round(NEW.total_net, 2)
+         OR v_items_bonuses IS DISTINCT FROM round(NEW.total_bonuses, 2)
+         OR v_items_deductions IS DISTINCT FROM round(NEW.total_deductions, 2)
+         OR v_invalid_items > 0 THEN
+        RAISE EXCEPTION 'Payroll totals must match employee item snapshots before approval'
+          USING ERRCODE = '23514';
+      END IF;
     END IF;
 
     IF OLD.status IN ('paid', 'rejected')
