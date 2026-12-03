@@ -98,8 +98,8 @@ function SystemHealthPage() {
         const { data, error } = await q;
         if (error) return [];
         return data ?? [];
-      } catch {
-        return [];
+      } catch (error) {
+        throw new Error(`تعذر تحميل سجل فحوصات النظام: ${error instanceof Error ? error.message : String(error)}`);
       }
     },
     enabled: canView && !tLoading,
@@ -108,7 +108,7 @@ function SystemHealthPage() {
   const saveAuditLog = async (summary: { total: number; success: number; warning: number; failure: number; duration: number }) => {
     try {
       if (!tenantId && !isSuperOwner) return;
-      await supabase.from("audit_logs").insert({
+      const { error } = await supabase.from("audit_logs").insert({
         tenant_id: tenantId || null,
         user_id: userId || null,
         action: "HEALTH_SCAN",
@@ -116,9 +116,13 @@ function SystemHealthPage() {
         entity_id: null,
         changes: summary,
       });
-      void queryClient.invalidateQueries({ queryKey: ["system-health-history"] });
-    } catch {
-      // ignore audit log save failure in offline/restricted mode
+      if (error) {
+        toast.error(`تعذر حفظ سجل التدقيق: ${error.message}`);
+        return;
+      }
+      await queryClient.invalidateQueries({ queryKey: ["system-health-history"] });
+    } catch (error) {
+      toast.error(`تعذر حفظ سجل التدقيق: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
 
@@ -220,14 +224,17 @@ function SystemHealthPage() {
             break;
           }
           case "perm_rls_enforcement": {
-            // Check if read query succeeds respecting RLS
+            // A successful client read cannot prove that RLS is enabled or correctly scoped.
             const { error } = await supabase.from("tenants").select("id").limit(1);
             if (error) {
               status = "warning";
-              reason = `استعلام اختبار RLS أرجع تنبيهاً: ${error.message}`;
-              remediation = "تأكد من صحة سياسات RLS في قاعدة البيانات.";
+              reason = `تعذر تنفيذ استعلام القراءة التجريبي: ${error.message}`;
+              remediation = "راجع صلاحيات المستخدم وسياسات RLS من فحوصات قاعدة البيانات الموثوقة.";
             } else {
-              details = "سياسات RLS مفعلة وتستجيب بصورة صحيحة لطلبات القراءة.";
+              status = "warning";
+              details = "نجح استعلام القراءة ضمن صلاحيات الجلسة الحالية.";
+              reason = "هذا الاختبار لا يستطيع إثبات أن RLS مفعّل أو أن عزل الشركات والفروع صحيح.";
+              remediation = "تحقق من تعريفات RLS والسياسات واختبارات العزل عبر pgTAP أو أدوات قاعدة البيانات.";
             }
             break;
           }
@@ -312,14 +319,18 @@ function SystemHealthPage() {
             break;
           }
           case "supabase_service_key_guard": {
-            const hasEnvSecret = typeof process !== "undefined" && (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY);
-            const hasViteSecret = Object.keys(import.meta.env).some((k) => k.includes("SERVICE_ROLE") || k.includes("SECRET_KEY"));
-            if (hasViteSecret) {
+            const exposedSecretNames = Object.keys(import.meta.env).filter(
+              (key) => key.includes("SERVICE_ROLE") || key.includes("SECRET_KEY"),
+            );
+            if (exposedSecretNames.length > 0) {
               status = "failure";
-              reason = "تحذير أمني خطير: تم رصد مفتاح سري ضمن متغيرات VITE المتاحة للمتصفح!";
-              remediation = "قم بإزالة أي مفتاح سري من متغيرات VITE_* فوراً.";
+              reason = `تم رصد أسماء متغيرات عامة يحتمل أنها أسرار: ${exposedSecretNames.join(", ")}.`;
+              remediation = "أزل الأسرار من متغيرات VITE_* وأعد تدوير أي مفتاح سبق كشفه.";
             } else {
-              details = "فحص الأمان ناجح: لا توجد أسرار أو مفاتيح خادم في كود المتصفح العميل.";
+              status = "warning";
+              details = "لم تُكتشف أسماء متغيرات عامة واضحة للأسرار ضمن import.meta.env.";
+              reason = "فحص وقت التشغيل لا يفحص ملفات JavaScript المبنية ولا يستطيع إثبات خلو الحزمة من الأسرار.";
+              remediation = "نفّذ فحصاً آلياً لمخرجات build ومراجعة إعدادات البيئة في CI قبل النشر.";
             }
             break;
           }
@@ -327,11 +338,15 @@ function SystemHealthPage() {
             try {
               const controller = new AbortController();
               const timeoutId = setTimeout(() => controller.abort(), 6000);
-              const res = await fetch("https://api.github.com/repos/shabacttbzuf/clean-code-cloud/actions/runs?branch=main&per_page=1", {
-                signal: controller.signal,
-                headers: { Accept: "application/vnd.github+json" },
-              });
-              clearTimeout(timeoutId);
+              let res: Response;
+              try {
+                res = await fetch("https://api.github.com/repos/shabacttbzuf/clean-code-cloud/actions/runs?branch=main&per_page=1", {
+                  signal: controller.signal,
+                  headers: { Accept: "application/vnd.github+json" },
+                });
+              } finally {
+                clearTimeout(timeoutId);
+              }
               if (!res.ok) {
                 status = "warning";
                 reason = `تعذر الاتصال بـ GitHub API (HTTP ${res.status}).`;
@@ -447,7 +462,7 @@ function SystemHealthPage() {
       duration: totalDuration,
     });
 
-    toast.success("تم إتمام فحص صحة النظام بنجاح.");
+    toast.success("اكتمل تنفيذ فحوصات النظام؛ راجع النتائج والتحذيرات.");
   }, [isRunning, canView, isSuperOwner, tenantId, userId]);
 
   const stopTests = () => {
@@ -669,6 +684,8 @@ function SystemHealthPage() {
         <CardContent>
           {historyQuery.isLoading ? (
             <div className="text-sm text-muted-foreground">جارٍ تحميل السجل...</div>
+          ) : historyQuery.isError ? (
+            <div role="alert" className="text-sm text-destructive">{historyQuery.error instanceof Error ? historyQuery.error.message : "تعذر تحميل سجل التدقيق."}</div>
           ) : !historyQuery.data?.length ? (
             <div className="text-sm text-muted-foreground">لا توجد سجلات فحوصات سابقة محفوظة. قم ببدء فحص جديد لتسجيله تلقائياً.</div>
           ) : (
