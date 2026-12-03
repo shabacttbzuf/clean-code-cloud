@@ -128,9 +128,13 @@ SELECT ok(
 );
 
 SELECT ok(
-  (SELECT position('Payroll deductions exceed gross earnings' in prosrc) > 0
+  (SELECT position('v_raw_deductions_total > v_gross' in prosrc) > 0
+      AND position('v_deductions_total := v_gross' in prosrc) > 0
+      AND position('v_net := 0' in prosrc) > 0
+      AND position('unapplied_excess_deduction' in prosrc) > 0
+      AND position('requires_review' in prosrc) > 0
    FROM pg_proc WHERE oid = 'private.run_monthly_payroll(uuid,uuid,integer,integer)'::regprocedure),
-  'payroll generation rejects negative net pay'
+  'payroll generation caps applied deductions at gross, prevents negative net, and records unapplied excess for review'
 );
 
 SELECT ok(
