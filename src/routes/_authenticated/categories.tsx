@@ -16,6 +16,7 @@ import { z } from "zod";
 import { safeHttpUrlSchema } from "@/lib/safe-url";
 import { PageHeader } from "@/components/page-header";
 import { ImageUploader } from "@/components/image-uploader";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/categories")({
   component: CategoriesPage,
@@ -46,6 +47,7 @@ function CategoriesPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Category | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
   const canCreateCategory = isSuperOwner || hasPermission("categories.create") || hasPermission("categories.manage");
   const canEditCategory = isSuperOwner || hasPermission("categories.edit") || hasPermission("categories.manage");
   const canDeleteCategory = isSuperOwner || hasPermission("categories.delete") || hasPermission("categories.manage");
@@ -155,8 +157,15 @@ function CategoriesPage() {
                     {canEditCategory && <Button size="icon" variant="ghost" onClick={() => { setEditing(c); setOpen(true); }}>
                       <Edit className="h-4 w-4" />
                     </Button>}
-                    {canDeleteCategory && <Button size="icon" variant="ghost" className="text-destructive" onClick={() => {
-                      if (confirm(`حذف "${c.name}"؟`)) del.mutate(c.id);
+                    {canDeleteCategory && <Button size="icon" variant="ghost" className="text-destructive" onClick={async () => {
+                      if (await confirm({
+                        title: "حذف القسم",
+                        description: `هل تريد حذف "${c.name}"؟`,
+                        confirmLabel: "حذف",
+                        destructive: true,
+                      })) {
+                        del.mutate(c.id);
+                      }
                     }}>
                       <Trash2 className="h-4 w-4" />
                     </Button>}
@@ -167,6 +176,7 @@ function CategoriesPage() {
           ))}
         </div>
       )}
+      {dialog}
     </div>
   );
 }

@@ -33,3 +33,27 @@ test("server-side avatar validation preserves private storage references but rej
   assert.match(source, /value\.startsWith\("private:\/\/"\) \|\| isSafeHttpUrl\(value\)/);
   assert.match(source, /import \{ isSafeHttpUrl \} from "@\/lib\/safe-url"/);
 });
+
+test("sanitizeSafeHttpUrl rejects dangerous protocols and embedded credentials while preserving safe URLs", async () => {
+  const { sanitizeSafeHttpUrl } = await import("../src/lib/safe-url.ts");
+  assert.equal(sanitizeSafeHttpUrl("https://example.com/offer?id=1"), "https://example.com/offer?id=1");
+  assert.equal(sanitizeSafeHttpUrl("http://example.com"), "http://example.com/");
+  assert.equal(sanitizeSafeHttpUrl("javascript:alert(1)"), null);
+  assert.equal(sanitizeSafeHttpUrl("data:text/html,<script>alert(1)</script>"), null);
+  assert.equal(sanitizeSafeHttpUrl("vbscript:msgbox(1)"), null);
+  assert.equal(sanitizeSafeHttpUrl("https://user:pass@example.com"), null);
+  assert.equal(sanitizeSafeHttpUrl("   "), null);
+  assert.equal(sanitizeSafeHttpUrl(null), null);
+});
+
+test("POS, dashboard, and AdPlacement sanitize promo and ad URLs before rendering anchors or images", () => {
+  for (const path of [
+    "../src/routes/_authenticated/pos.tsx",
+    "../src/routes/_authenticated/dashboard.tsx",
+    "../src/components/ads/ad-placement.tsx",
+    "../src/routes/_authenticated/ads.tsx",
+  ]) {
+    const source = read(path);
+    assert.match(source, /sanitizeSafeHttpUrl/, `Expected sanitizeSafeHttpUrl in ${path}`);
+  }
+});

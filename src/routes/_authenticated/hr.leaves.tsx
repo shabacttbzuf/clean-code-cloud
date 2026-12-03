@@ -13,7 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogT
 import { Plus, Check, X, Trash2, Loader2, CalendarDays, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatLocalDateKey } from "@/lib/format";
+import { fetchAllQueryRows } from "@/lib/report-analytics";
 import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/hr/leaves")({
@@ -51,31 +52,25 @@ function LeavesPage() {
 
   const leaves = useQuery({
     queryKey: ["leave-requests", tenantId],
-    queryFn: async (): Promise<LeaveRow[]> => {
-      const { data, error } = await supabase.from("leave_requests").select("*").eq("tenant_id", tenantId!).order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as LeaveRow[];
-    },
+    queryFn: async (): Promise<LeaveRow[]> => fetchAllQueryRows<LeaveRow>(
+      supabase.from("leave_requests").select("*").eq("tenant_id", tenantId!).order("created_at", { ascending: false }).order("id", { ascending: false }),
+    ),
     enabled: !!tenantId,
   });
 
   const employees = useQuery({
     queryKey: ["employees-min", tenantId],
-    queryFn: async (): Promise<Employee[]> => {
-      const { data, error } = await supabase.from("employees").select("id, full_name, status").eq("tenant_id", tenantId!);
-      if (error) throw error;
-      return (data ?? []) as Employee[];
-    },
+    queryFn: async (): Promise<Employee[]> => fetchAllQueryRows<Employee>(
+      supabase.from("employees").select("id, full_name, status").eq("tenant_id", tenantId!).order("full_name").order("id"),
+    ),
     enabled: !!tenantId,
   });
 
   const types = useQuery({
     queryKey: ["leave-types", tenantId],
-    queryFn: async (): Promise<LeaveType[]> => {
-      const { data, error } = await supabase.from("leave_types").select("id, name, color").eq("tenant_id", tenantId!).eq("is_active", true);
-      if (error) throw error;
-      return (data ?? []) as LeaveType[];
-    },
+    queryFn: async (): Promise<LeaveType[]> => fetchAllQueryRows<LeaveType>(
+      supabase.from("leave_types").select("id, name, color").eq("tenant_id", tenantId!).eq("is_active", true).order("name").order("id"),
+    ),
     enabled: !!tenantId,
   });
 
@@ -261,8 +256,8 @@ function LeaveDialog({ employees, types, onSubmit, pending }: {
 }) {
   const [emp, setEmp] = useState("");
   const [type, setType] = useState<string>("");
-  const [start, setStart] = useState(new Date().toISOString().slice(0, 10));
-  const [end, setEnd] = useState(new Date().toISOString().slice(0, 10));
+  const [start, setStart] = useState(formatLocalDateKey());
+  const [end, setEnd] = useState(formatLocalDateKey());
   const [reason, setReason] = useState("");
   return (
     <DialogContent>

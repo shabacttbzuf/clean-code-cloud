@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { supabase } from "@/integrations/supabase/client";
@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Loader2, Plus, Pencil, Trash2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/companies")({ component: CompaniesPage });
 
@@ -25,6 +26,7 @@ function CompaniesPage() {
   const delFn = useServerFn(deleteCompany);
   const [editing, setEditing] = useState<any | null>(null);
   const [open, setOpen] = useState(false);
+  const { confirm, dialog } = useConfirmDialog();
 
   const canView = isSuperOwner || hasPermission("companies.view") || hasPermission("companies.manage");
   const canCreate = isSuperOwner || hasPermission("companies.create") || hasPermission("companies.manage");
@@ -101,18 +103,22 @@ function CompaniesPage() {
             <CardContent className="space-y-2 p-4">
               <div className="flex items-start justify-between">
                 <div>
-                  <a href={`/companies/${encodeURIComponent(c.id)}`} className="font-semibold text-primary hover:underline">{c.name}</a>
+                  <Link to="/companies/$companyId" params={{ companyId: c.id }} className="font-semibold text-primary hover:underline">{c.name}</Link>
                   {c.legal_name && <div className="text-xs text-muted-foreground">{c.legal_name}</div>}
                 </div>
                 <Badge variant={c.is_active ? "default" : "secondary"}>{c.is_active ? "نشطة" : "موقوفة"}</Badge>
               </div>
               {c.tax_number && <div className="text-xs" dir="ltr">RN: {c.tax_number}</div>}
               {c.description && <div className="text-xs text-muted-foreground line-clamp-2">{c.description}</div>}
-              <div className="flex justify-end gap-1"><Button size="sm" variant="outline" asChild><a href={`/companies/${encodeURIComponent(c.id)}`}>عرض التفاصيل</a></Button>
+              <div className="flex justify-end gap-1"><Button size="sm" variant="outline" asChild><Link to="/companies/$companyId" params={{ companyId: c.id }}>عرض التفاصيل</Link></Button>
                 {canEdit && <Button size="sm" variant="ghost" onClick={() => { setEditing(c); setOpen(true); }}>
                   <Pencil className="h-3 w-3" />
                 </Button>}
-                {canDelete && <Button size="sm" variant="ghost" onClick={() => confirm("حذف؟") && del.mutate(c.id)}>
+                {canDelete && <Button size="sm" variant="ghost" onClick={async () => {
+                  if (await confirm({ title: "حذف الشركة", description: `هل تريد حذف "${c.name}"؟`, confirmLabel: "حذف", destructive: true })) {
+                    del.mutate(c.id);
+                  }
+                }}>
                   <Trash2 className="h-3 w-3" />
                 </Button>}
               </div>
@@ -120,6 +126,7 @@ function CompaniesPage() {
           </Card>
         ))}
       </div>
+      {dialog}
 
       <Dialog open={open} onOpenChange={(o) => { setOpen(o); if (!o) setEditing(null); }}>
         <DialogContent>

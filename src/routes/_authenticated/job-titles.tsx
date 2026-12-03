@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Loader2, Plus, Trash2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/job-titles")({ component: JobTitlesPage });
 
@@ -20,6 +21,7 @@ function JobTitlesPage() {
   const upsertFn = useServerFn(upsertJobTitle);
   const delFn = useServerFn(deleteJobTitle);
   const [name, setName] = useState("");
+  const { confirm, dialog } = useConfirmDialog();
   const canView = isSuperOwner || hasPermission("job_titles.view") || hasPermission("job_titles.manage");
   const canCreate = isSuperOwner || hasPermission("job_titles.create") || hasPermission("job_titles.manage");
   const canDelete = isSuperOwner || hasPermission("job_titles.delete") || hasPermission("job_titles.manage");
@@ -84,7 +86,16 @@ function JobTitlesPage() {
             {(q.data ?? []).map((j: any) => (
               <div key={j.id} className="flex items-center justify-between rounded-md border p-2 text-sm">
                 <span>{j.name}</span>
-                {canDelete && <Button size="icon" variant="ghost" onClick={() => confirm("حذف؟") && del.mutate(j.id)}>
+                {canDelete && <Button size="icon" variant="ghost" onClick={async () => {
+                  if (await confirm({
+                    title: "حذف المسمى الوظيفي",
+                    description: `هل تريد حذف "${j.name}"؟`,
+                    confirmLabel: "حذف",
+                    destructive: true,
+                  })) {
+                    del.mutate(j.id);
+                  }
+                }}>
                   <Trash2 className="h-3 w-3" />
                 </Button>}
               </div>
@@ -92,6 +103,7 @@ function JobTitlesPage() {
           </div>
         </CardContent>
       </Card>
+      {dialog}
     </div>
   );
 }

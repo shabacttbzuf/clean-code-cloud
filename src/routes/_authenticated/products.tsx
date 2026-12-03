@@ -14,7 +14,9 @@ import { Plus, Edit, Archive, RotateCcw, Package, Loader2, Search, Upload } from
 import { toast } from "sonner";
 import { z } from "zod";
 import { safeHttpUrlSchema } from "@/lib/safe-url";
+import { fetchAllQueryRows } from "@/lib/report-analytics";
 import { PageHeader } from "@/components/page-header";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/products")({
   component: ProductsPage,
@@ -51,6 +53,7 @@ const schema = z.object({
 function ProductsPage() {
   const { tenantId, tenant, userId, membership, isSuperOwner, hasPermission } = useActiveTenant();
   const qc = useQueryClient();
+  const { confirm, dialog } = useConfirmDialog();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [search, setSearch] = useState("");
@@ -60,21 +63,17 @@ function ProductsPage() {
 
   const cats = useQuery({
     queryKey: ["categories-min", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
-    queryFn: async (): Promise<Category[]> => {
-      const { data, error } = await supabase.from("categories").select("id, name").eq("tenant_id", tenantId!).order("sort_order");
-      if (error) throw error;
-      return (data ?? []) as Category[];
-    },
+    queryFn: async (): Promise<Category[]> => fetchAllQueryRows<Category>(
+      supabase.from("categories").select("id, name").eq("tenant_id", tenantId!).order("sort_order").order("id"),
+    ),
     enabled: !!tenantId,
   });
 
   const products = useQuery({
     queryKey: ["products", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
-    queryFn: async (): Promise<Product[]> => {
-      const { data, error } = await supabase.from("products").select("*").eq("tenant_id", tenantId!).order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as Product[];
-    },
+    queryFn: async (): Promise<Product[]> => fetchAllQueryRows<Product>(
+      supabase.from("products").select("*").eq("tenant_id", tenantId!).order("created_at", { ascending: false }).order("id", { ascending: false }),
+    ),
     enabled: !!tenantId,
   });
 
@@ -204,9 +203,16 @@ function ProductsPage() {
                     <Button size="sm" variant="ghost" className="flex-1" onClick={() => { setEditing(p); setOpen(true); }}>
                       <Edit className="ml-2 h-3 w-3" />تعديل
                     </Button>
-                    <Button size="sm" variant="ghost" className={p.is_active ? "text-amber-600" : "text-emerald-600"} disabled={setProductActive.isPending} onClick={() => {
+                    <Button size="sm" variant="ghost" className={p.is_active ? "text-amber-600" : "text-emerald-600"} disabled={setProductActive.isPending} onClick={async () => {
                       const next = !p.is_active;
-                      if (confirm(next ? `إعادة تفعيل "${p.name}"؟` : `أرشفة "${p.name}"؟ سيبقى سجل المخزون والمشتريات والمبيعات محفوظاً.`)) {
+                      if (await confirm({
+                        title: next ? "إعادة تفعيل المنتج" : "أرشفة المنتج",
+                        description: next
+                          ? `هل تريد إعادة تفعيل "${p.name}"؟`
+                          : `هل تريد أرشفة "${p.name}"؟ سيبقى سجل المخزون والمشتريات والمبيعات محفوظاً.`,
+                        confirmLabel: next ? "إعادة تفعيل" : "أرشفة",
+                        destructive: !next,
+                      })) {
                         setProductActive.mutate({ id: p.id, isActive: next });
                       }
                     }}>
@@ -220,6 +226,7 @@ function ProductsPage() {
           ))}
         </div>
       )}
+      {dialog}
     </div>
   );
 }

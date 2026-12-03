@@ -196,6 +196,8 @@ function ProfilePage() {
     onSuccess: () => {
       toast.success("تم تغيير كلمة المرور");
       setPwd({ next: "", confirm: "" });
+      void qc.invalidateQueries({ queryKey: ["account-status", user?.id] });
+      void qc.invalidateQueries({ queryKey: ["my-profile", user?.id, tenantId] });
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل التغيير"),
   });
@@ -221,6 +223,11 @@ function ProfilePage() {
   return (
     <div className="mx-auto max-w-3xl space-y-6">
       <PageHeader title="ملفي الشخصي" subtitle="عدّل بياناتك الشخصية وكلمة المرور." />
+      {profile.status === "password_expired" && (
+        <div role="alert" className="rounded-lg border border-amber-400/60 bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+          مطلوب تحديث كلمة المرور الخاصة بحسابك قبل متابعة استخدام بقية أقسام النظام.
+        </div>
+      )}
 
       <Card>
         <CardHeader>

@@ -1,8 +1,10 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Database } from "@/integrations/supabase/types";
 
-async function assertPermission(supabase: any, userId: string, tenantId: string, permissionKey: string) {
+async function assertPermission(supabase: SupabaseClient<Database>, userId: string, tenantId: string, permissionKey: string) {
   const { data, error } = await supabase.rpc("has_permission", {
     _user_id: userId,
     _tenant_id: tenantId,
@@ -51,97 +53,15 @@ export const approvePayroll = createServerFn({ method: "POST" })
   .inputValidator((data) => z.object({ id: z.string().uuid(), tenant_id: z.string().uuid() }).parse(data))
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "payroll.approve");
-
-    // Preflight the immutable payroll snapshot before allowing approval. The
-    // database trigger in the payroll-history migration repeats this check
-    // atomically, so this also provides a clear error in the application.
-    const { data: run, error: runError } = await context.supabase
-      .from("payroll_runs")
-      .select("id, status, total_gross, total_net, total_bonuses, total_deductions")
-      .eq("id", data.id)
-      .eq("tenant_id", data.tenant_id)
-      .maybeSingle();
-    if (runError) throw new Error(runError.message);
-    if (!run) throw new Error("دورة الرواتب غير موجودة ضمن هذه المؤسسة.");
-    if (run.status !== "draft") {
-      throw new Error("لا يمكن اعتماد دورة الرواتب: يجب أن تكون في حالة مسودة.");
-    }
-
-    const pageSize = 500;
-    const payrollItems: Array<{
-      gross: number;
-      net: number;
-      bonuses_total: number;
-      deductions_total: number;
-    }> = [];
-    for (let offset = 0; ; offset += pageSize) {
-      const { data: page, error: itemsError } = await context.supabase
-        .from("payroll_items")
-        .select("gross, net, bonuses_total, deductions_total")
-        .eq("tenant_id", data.tenant_id)
-        .eq("payroll_run_id", data.id)
-        .range(offset, offset + pageSize - 1);
-      if (itemsError) throw new Error(itemsError.message);
-      payrollItems.push(...(page ?? []));
-      if (!page || page.length < pageSize) break;
-    }
-
-    if (payrollItems.length === 0) {
-      throw new Error("لا يمكن اعتماد دورة رواتب فارغة؛ لا توجد بنود موظفين.");
-    }
-
-    const money = (value: unknown) => {
-      const amount = Number(value);
-      if (!Number.isFinite(amount)) throw new Error("تحتوي دورة الرواتب على مبلغ غير صالح.");
-      return Math.round((amount + Number.EPSILON) * 100) / 100;
-    };
-    const totals = payrollItems.reduce(
-      (sum, item) => {
-        const gross = money(item.gross);
-        const net = money(item.net);
-        const bonuses = money(item.bonuses_total);
-        const deductions = money(item.deductions_total);
-        if (gross < 0 || net < 0 || bonuses < 0 || deductions < 0) {
-          throw new Error("لا يمكن اعتماد الرواتب لوجود مبلغ سالب في أحد بنود الموظفين.");
-        }
-        if (net !== money(gross - deductions)) {
-          throw new Error("يوجد بند راتب لا يتطابق فيه الصافي مع الإجمالي بعد الحسميات.");
-        }
-        sum.gross += gross;
-        sum.net += net;
-        sum.bonuses += bonuses;
-        sum.deductions += deductions;
-        return sum;
-      },
-      { gross: 0, net: 0, bonuses: 0, deductions: 0 },
-    );
-
-    const checks = [
-      ["الإجمالي", run.total_gross, totals.gross],
-      ["الصافي", run.total_net, totals.net],
-      ["المكافآت", run.total_bonuses, totals.bonuses],
-      ["الحسميات", run.total_deductions, totals.deductions],
-    ] as const;
-    for (const [label, recorded, calculated] of checks) {
-      if (money(recorded) !== money(calculated)) {
-        throw new Error(`لا يمكن اعتماد الرواتب: مجموع ${label} لا يطابق بنود الموظفين.`);
-      }
-    }
-
-    const { data: updated, error } = await context.supabase
-      .from("payroll_runs")
-      .update({
-        status: "approved",
-        approved_by: context.userId,
-        approved_at: new Date().toISOString(),
-      })
-      .eq("id", data.id)
-      .eq("tenant_id", data.tenant_id)
-      .eq("status", "draft")
-      .select("id")
-      .maybeSingle();
+    const { data: result, error } = await context.supabase.rpc("approve_payroll_run", {
+      _tenant_id: data.tenant_id,
+      _run_id: data.id,
+    });
     if (error) throw new Error(error.message);
-    if (!updated) throw new Error("تعذر اعتماد دورة الرواتب؛ ربما تغيرت حالتها أثناء المراجعة.");
+    const approvedResult = result as { status?: string } | null;
+    if (approvedResult?.status !== "approved") {
+      throw new Error("تعذر التحقق من اعتماد دورة الرواتب.");
+    }
     return { ok: true };
   });
 

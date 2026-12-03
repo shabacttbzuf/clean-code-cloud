@@ -17,6 +17,7 @@ import { PageHeader } from "@/components/page-header";
 import { ImageUploader } from "@/components/image-uploader";
 import { formatMoney, formatDateTime } from "@/lib/format";
 import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotency.mjs";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/suppliers")({
   component: SuppliersPage,
@@ -44,6 +45,7 @@ function SuppliersPage() {
   const canEditSupplier = isSuperOwner || hasPermission("suppliers.edit") || hasPermission("suppliers.manage");
   const canDeleteSupplier = isSuperOwner || hasPermission("suppliers.delete") || hasPermission("suppliers.manage");
   const qc = useQueryClient();
+  const { confirm, dialog } = useConfirmDialog();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [paymentSupplier, setPaymentSupplier] = useState<Supplier | null>(null);
@@ -300,9 +302,14 @@ function SuppliersPage() {
                     {canEditSupplier && <Button size="sm" variant="ghost" className="flex-1" onClick={() => { setEditing(s); setOpen(true); }}>
                       <Edit className="ml-2 h-3 w-3" />تعديل
                     </Button>}
-                    {(s.is_active ? canDeleteSupplier : canEditSupplier) && <Button size="sm" variant="ghost" className={s.is_active ? "text-amber-600" : "text-emerald-600"} disabled={setActive.isPending} onClick={() => {
+                    {(s.is_active ? canDeleteSupplier : canEditSupplier) && <Button size="sm" variant="ghost" className={s.is_active ? "text-amber-600" : "text-emerald-600"} disabled={setActive.isPending} onClick={async () => {
                       const action = s.is_active ? "إيقاف" : "إعادة تفعيل";
-                      if (confirm(`${action} المورد "${s.name}"؟ ستبقى جميع فواتيره وسجلاته محفوظة.`)) {
+                      if (await confirm({
+                        title: `${action} المورد`,
+                        description: `هل تريد ${action} المورد "${s.name}"؟ ستبقى جميع فواتيره وسجلاته محفوظة.`,
+                        confirmLabel: action,
+                        destructive: s.is_active,
+                      })) {
                         setActive.mutate({ id: s.id, isActive: !s.is_active });
                       }
                     }}>
@@ -347,6 +354,7 @@ function SuppliersPage() {
           </div>
         </DialogContent>
       </Dialog>
+      {dialog}
     </div>
   );
 }

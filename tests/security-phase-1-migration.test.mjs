@@ -680,12 +680,14 @@ test("POS requires an editable invoice review before atomic checkout", () => {
   assert.match(posSource, /aria-label="حذف الصنف"/);
 });
 
-test("cash session preview matches the database cash-payment and refund calculation", () => {
-  assert.match(cashSessionsSource, /\.from\("payments"\)/);
-  assert.match(cashSessionsSource, /\.eq\("method", "cash"\)/);
-  assert.match(cashSessionsSource, /\.from\("sale_refunds"\)/);
-  assert.match(cashSessionsSource, /\.eq\("refund_method", "cash"\)/);
-  assert.match(cashSessionsSource, /opening_balance\) \+ salesCash - cashRefunds/);
+test("cash session preview delegates securely to get_cash_session_expected RPC matching the close-session formula", () => {
+  assert.match(cashSessionsSource, /supabase\.rpc\("get_cash_session_expected"/);
+  assert.doesNotMatch(cashSessionsSource, /\.from\("payments"\)/);
+  assert.match(cashPreviewMigration, /sum\(p\.amount\)/);
+  assert.match(cashPreviewMigration, /sum\(r\.total\)/);
+  assert.match(cashPreviewMigration, /sum\(sp\.amount\)/);
+  assert.match(cashPreviewMigration, /sum\(cp\.amount\)/);
+  assert.match(cashPreviewMigration, /sum\(pr\.total_net\)/);
 });
 test("POS catalog displays images and blocks products without branch stock", () => {
   assert.match(posSource, /pos-inventory/);
@@ -776,4 +778,17 @@ test("cash expected preview is permission-scoped and matches the close-session f
   assert.match(cashPreviewMigration, /sum\(cp\.amount\)[\s\S]*?\)\s*, 0\)/);
   assert.match(cashPreviewMigration, /sum\(pr\.total_net\)/);
   assert.match(cashPreviewMigration, /GRANT EXECUTE ON FUNCTION public\.get_cash_session_expected\(uuid\) TO authenticated/);
+});
+
+const privateDefinerFixMigration = readFileSync(
+  new URL("../supabase/migrations/20261204010000_fix_cash_session_preview_and_private_definers.sql", import.meta.url),
+  "utf8",
+);
+
+test("cash session preview and onboarding tenant creation expose SECURITY INVOKER public wrappers only", () => {
+  assert.match(privateDefinerFixMigration, /CREATE OR REPLACE FUNCTION private\.get_cash_session_expected\(_session_id uuid\)[\s\S]*?SECURITY DEFINER/);
+  assert.match(privateDefinerFixMigration, /CREATE OR REPLACE FUNCTION public\.get_cash_session_expected\(_session_id uuid\)[\s\S]*?SECURITY INVOKER/);
+  assert.match(privateDefinerFixMigration, /CREATE OR REPLACE FUNCTION private\.create_tenant_with_owner\([\s\S]*?SECURITY DEFINER/);
+  assert.match(privateDefinerFixMigration, /CREATE OR REPLACE FUNCTION public\.create_tenant_with_owner\([\s\S]*?SECURITY INVOKER/);
+  assert.match(privateDefinerFixMigration, /public\.is_super_owner\(auth\.uid\(\)\)/);
 });

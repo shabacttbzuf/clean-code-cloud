@@ -1,4 +1,4 @@
-import { Fragment, useMemo } from "react";
+import { useMemo } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
@@ -121,17 +121,18 @@ function TeamPermissionsPage() {
     );
   }, [filteredTeam, teamSearch]);
 
+  const permissionRows = useMemo(() => permissions.data ?? [], [permissions.data]);
   const grouped = useMemo(() => {
-    const g = new Map<string, typeof permissions.data extends undefined ? never : NonNullable<typeof permissions.data>>();
+    const g = new Map<string, typeof permissionRows>();
     const term = permissionSearch.trim().toLowerCase();
-    for (const p of permissions.data ?? []) {
+    for (const p of permissionRows) {
       if (term && !p.label_ar.toLowerCase().includes(term) && !p.key.toLowerCase().includes(term)) continue;
       const arr = g.get(p.category) ?? [];
       arr.push(p);
-      g.set(p.category, arr as never);
+      g.set(p.category, arr);
     }
     return Array.from(g.entries());
-  }, [permissions.data, permissionSearch]);
+  }, [permissionRows, permissionSearch]);
 
   const selectedTeamMember = filteredTeam.find((r) => r.user_id === selectedUser) ?? null;
 
@@ -351,6 +352,3 @@ function TeamPermissionsPage() {
     </div>
   );
 }
-// prevent unused-var warning if imports go unused in some branches
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const _keep = Fragment;

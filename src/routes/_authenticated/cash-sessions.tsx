@@ -12,6 +12,7 @@ import { Loader2, Wallet, LockOpen, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
 import { formatMoney, formatDateTime } from "@/lib/format";
+import { fetchAllQueryRows, fetchRowsByBatches } from "@/lib/report-analytics";
 
 export const Route = createFileRoute("/_authenticated/cash-sessions")({
   component: CashSessionsPage,
@@ -53,20 +54,26 @@ function CashSessionsPage() {
         if (branchError) throw branchError;
         query = query.in("branch_id", (branches ?? []).map((branch) => branch.id));
       }
-      const { data, error } = await query.order("opened_at", { ascending: false }).limit(100);
-      if (error) throw error;
-      const list = (data ?? []) as Session[];
+      const list = await fetchAllQueryRows<Session>(
+        query.order("opened_at", { ascending: false }).order("id", { ascending: false }),
+      );
 
       const userIds = Array.from(new Set(list.map((s) => s.cashier_id)));
       const branchIds = Array.from(new Set(list.map((s) => s.branch_id)));
-      const [profRes, brRes] = await Promise.all([
-        userIds.length > 0 ? supabase.from("profiles").select("id, full_name").in("id", userIds) : Promise.resolve({ data: [] }),
-        branchIds.length > 0 ? supabase.from("branches").select("id, name").in("id", branchIds) : Promise.resolve({ data: [] }),
+      const [profRows, brRows] = await Promise.all([
+        userIds.length > 0
+          ? fetchRowsByBatches<{ id: string; full_name?: string | null }>(userIds, (batch) =>
+              supabase.from("profiles").select("id, full_name").in("id", batch).order("id"))
+          : Promise.resolve([]),
+        branchIds.length > 0
+          ? fetchRowsByBatches<{ id: string; name: string }>(branchIds, (batch) =>
+              supabase.from("branches").select("id, name").in("id", batch).order("id"))
+          : Promise.resolve([]),
       ]);
       const profMap: ProfileMap = {};
-      (profRes.data ?? []).forEach((p) => { profMap[(p as { id: string }).id] = (p as { full_name?: string }).full_name ?? "—"; });
+      profRows.forEach((p) => { profMap[p.id] = p.full_name ?? "—"; });
       const brMap: BranchMap = {};
-      (brRes.data ?? []).forEach((b) => { brMap[(b as { id: string }).id] = (b as { name: string }).name; });
+      brRows.forEach((b) => { brMap[b.id] = b.name; });
       return { list, profMap, brMap };
     },
     enabled: !!tenantId,
@@ -109,7 +116,7 @@ function CashSessionsPage() {
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل الإغلاق"),
   });
 
-  const list = sessions.data?.list ?? [];
+  const list = useMemo(() => sessions.data?.list ?? [], [sessions.data?.list]);
   const profMap = sessions.data?.profMap ?? {};
   const brMap = sessions.data?.brMap ?? {};
 

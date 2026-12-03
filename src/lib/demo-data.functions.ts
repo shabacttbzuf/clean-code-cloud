@@ -21,7 +21,7 @@ export const seedDemoData = createServerFn({ method: "POST" })
         .eq("user_id", context.userId)
         .eq("tenant_id", data.tenant_id);
       if (rolesError) throw new Error(rolesError.message);
-      const isTenantOwner = (rows ?? []).some((row: any) =>
+      const isTenantOwner = (rows ?? []).some((row: { role: string; company_id: string | null; branch_id: string | null }) =>
         row.role === "owner" && row.company_id == null && row.branch_id == null,
       );
       if (!isTenantOwner) throw new Error("غير مصرح: تهيئة البيانات التجريبية متاحة للمالك الرئيسي للمؤسسة فقط.");

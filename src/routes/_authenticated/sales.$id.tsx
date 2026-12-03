@@ -10,11 +10,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Loader2, Printer, Download, ArrowRight, RotateCcw } from "lucide-react";
+import { Loader2, Printer, Download, ArrowRight, RotateCcw, Ban } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney, formatDateTime } from "@/lib/format";
 import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotency.mjs";
-import { printInvoiceHTML, downloadInvoicePDF, type InvoiceData } from "@/lib/invoice-pdf";
+import { printInvoiceWithFallback, downloadInvoicePDF, type InvoiceData } from "@/lib/invoice-pdf";
 
 export const Route = createFileRoute("/_authenticated/sales/$id")({
   component: SaleDetailPage,
@@ -33,6 +33,8 @@ type Sale = {
   delivery_customer_phone: string | null;
   delivery_address: string | null;
   delivery_fee: number;
+  voided_at?: string | null;
+  void_reason?: string | null;
 };
 type Item = {
   id: string; product_id: string | null; product_name: string;
@@ -66,6 +68,8 @@ function SaleDetailPage() {
   const [refundMethod, setRefundMethod] = useState<"cash" | "card" | "transfer">("transfer");
   const [refundQuantities, setRefundQuantities] = useState<Record<string, string>>({});
   const [restockFlags, setRestockFlags] = useState<Record<string, boolean>>({});
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState("");
 
   const sale = useQuery({
     queryKey: ["sale", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", id],
@@ -184,6 +188,49 @@ function SaleDetailPage() {
     onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر تسجيل المرتجع"),
   });
 
+  const voidMutation = useMutation({
+    mutationFn: async () => {
+      if (!tenantId) throw new Error("المؤسسة غير محددة");
+      if (!userId) throw new Error("تعذر تحديد المستخدم الحالي.");
+      const reason = voidReason.trim();
+      if (reason.length < 2) throw new Error("أدخل سبب إلغاء الفاتورة (حرفان على الأقل).");
+      const voidArgs = {
+        _tenant_id: tenantId,
+        _sale_id: id,
+        _reason: reason,
+      };
+      const idempotencyScope = `sale-void:${tenantId}:${userId}:${id}`;
+      const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, voidArgs);
+      const { data, error } = await supabase.rpc("void_sale_idempotent", {
+        ...voidArgs,
+        _idempotency_key: idempotencyKey,
+      });
+      if (error) {
+        if (error.code === "PGRST202") {
+          throw new Error("يتطلب إلغاء الفاتورة تحديث قاعدة البيانات أولاً؛ لم يتم تعديل الفاتورة.");
+        }
+        throw error;
+      }
+      clearIdempotencyKey(idempotencyScope, idempotencyKey);
+      return data;
+    },
+    onSuccess: () => {
+      toast.success("تم إلغاء الفاتورة وإعادة الكميات للمخزون وتحرير الطاولة");
+      setVoidOpen(false);
+      setVoidReason("");
+      qc.invalidateQueries({ queryKey: ["sale", tenantId] });
+      qc.invalidateQueries({ queryKey: ["sales"] });
+      qc.invalidateQueries({ queryKey: ["inventory"] });
+      qc.invalidateQueries({ queryKey: ["inventory-movements"] });
+      qc.invalidateQueries({ queryKey: ["cash-sessions"] });
+      qc.invalidateQueries({ queryKey: ["sales-profitability"] });
+      qc.invalidateQueries({ queryKey: ["customer-account-balances"] });
+      qc.invalidateQueries({ queryKey: ["kitchen-orders"] });
+      qc.invalidateQueries({ queryKey: ["restaurant-tables"] });
+    },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "تعذر إلغاء الفاتورة"),
+  });
+
   if (sale.isLoading) {
     return <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-primary" /></div>;
   }
@@ -222,6 +269,11 @@ function SaleDetailPage() {
     })),
   };
   const canRefund = Boolean(permissionsQuery.data?.has("sales.refund") && s.status === "completed" && items.some((i) => i.quantity - i.refunded_quantity > 0));
+  const canVoid = Boolean(
+    (permissionsQuery.data?.has("sales.void") || permissionsQuery.data?.has("sales.refund")) &&
+    s.status === "completed" &&
+    refunds.length === 0,
+  );
 
   return (
     <div className="space-y-6">
@@ -231,17 +283,32 @@ function SaleDetailPage() {
             <Link to="/sales"><ArrowRight className="ml-1 h-4 w-4" />رجوع</Link>
           </Button>
           <h1 className="text-2xl font-bold">فاتورة #{s.invoice_no}</h1>
-          <span className="rounded-full bg-muted px-2 py-1 text-xs">{s.status === "refunded" ? "مستردة بالكامل" : s.status === "void" ? "ملغاة" : "مكتملة"}</span>
+          <span className={`rounded-full px-2 py-1 text-xs ${
+            s.status === "void"
+              ? "bg-destructive/15 text-destructive"
+              : s.status === "refunded"
+                ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                : "bg-muted"
+          }`}>{s.status === "refunded" ? "مستردة بالكامل" : s.status === "void" ? "ملغاة" : "مكتملة"}</span>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canVoid && <Button variant="outline" className="border-destructive/40 text-destructive hover:bg-destructive/10" onClick={() => setVoidOpen(true)}><Ban className="ml-2 h-4 w-4" />إلغاء الفاتورة</Button>}
           {canRefund && <Button variant="destructive" onClick={() => setRefundOpen(true)}><RotateCcw className="ml-2 h-4 w-4" />تسجيل مرتجع</Button>}
-          {permissionsQuery.data?.has("sales.export") && <Button variant="outline" onClick={() => downloadInvoicePDF(invoiceData)}>
+          {permissionsQuery.data?.has("sales.export") && <Button variant="outline" onClick={() => {
+            const branchIdentity = sale.data?.branch;
+            void downloadInvoicePDF({
+              ...invoiceData,
+              address: branchIdentity?.address,
+              phone: branchIdentity?.phone,
+              company_name: companyIdentity.data?.name ?? tenant?.name ?? null,
+            });
+          }}>
             <Download className="ml-2 h-4 w-4" />تحميل PDF
           </Button>}
           {permissionsQuery.data?.has("sales.print") && <Button onClick={() => {
             const branchIdentity = sale.data?.branch;
             const platform = platformIdentity.data;
-            const opened = printInvoiceHTML({
+            const opened = printInvoiceWithFallback({
               ...invoiceData,
               address: branchIdentity?.address,
               phone: branchIdentity?.phone,
@@ -260,6 +327,16 @@ function SaleDetailPage() {
           </Button>}
         </div>
       </div>
+
+      {s.status === "void" && (
+        <Card className="border-destructive/40 bg-destructive/5">
+          <CardContent className="p-4 text-sm text-destructive">
+            <div className="font-semibold">هذه الفاتورة ملغاة محاسبياً ومخزونياً</div>
+            {s.void_reason && <div className="mt-1 text-xs">السبب: {s.void_reason}</div>}
+            {s.voided_at && <div className="mt-0.5 text-xs text-muted-foreground">تاريخ الإلغاء: {formatDateTime(s.voided_at)}</div>}
+          </CardContent>
+        </Card>
+      )}
 
       <div className="grid gap-4 md:grid-cols-3">
         <Card><CardContent className="p-4">
@@ -394,6 +471,35 @@ function SaleDetailPage() {
               onClick={() => refundMutation.mutate()}>
               {refundMutation.isPending && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
               تأكيد المرتجع
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={voidOpen} onOpenChange={setVoidOpen}>
+        <DialogContent className="max-w-md" dir="rtl">
+          <DialogHeader><DialogTitle>إلغاء الفاتورة #{s.invoice_no}</DialogTitle></DialogHeader>
+          <div className="space-y-4">
+            <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs text-muted-foreground">
+              يُحوّل هذا الإجراء حالة الفاتورة إلى «ملغاة» دون حذفها من سجل التدقيق، ويعيد الكميات المباعة إلى المخزون ويُحرر الطاولة وطلب المطبخ إن وُجدا.
+            </p>
+            <div className="space-y-2">
+              <Label>سبب الإلغاء *</Label>
+              <Textarea
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                placeholder="اكتب سبب إلغاء الفاتورة..."
+                maxLength={500}
+                rows={3}
+              />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setVoidOpen(false)}>تراجع</Button>
+            <Button variant="destructive" disabled={voidMutation.isPending || voidReason.trim().length < 2}
+              onClick={() => voidMutation.mutate()}>
+              {voidMutation.isPending && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}
+              تأكيد إلغاء الفاتورة
             </Button>
           </DialogFooter>
         </DialogContent>

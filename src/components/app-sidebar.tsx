@@ -116,7 +116,7 @@ export const appNavigationGroups: AppNavigationGroup[] = [
     label: "المالية",
     items: [
       { title: "المصروفات", url: "/expenses", icon: DollarSign, permission: "expenses.view" },
-      { title: "تصنيفات المصروفات", url: "/expense-categories", icon: Layers, permission: "expense_categories.manage" },
+      { title: "تصنيفات المصروفات", url: "/expense-categories", icon: Layers, permission: "expense_categories.view" },
     ],
   },
   {
@@ -263,7 +263,7 @@ export function AppSidebar() {
             <SidebarGroupContent>
               <SidebarMenu>
                 {group.items.map((item) => {
-                  const itemPath = item.url.split("#")[0];
+                  const [itemPath, itemHash] = item.url.split("#");
                   const active =
                     pathname === itemPath ||
                     (itemPath !== "/dashboard" && pathname.startsWith(itemPath + "/")) ||
@@ -272,17 +272,10 @@ export function AppSidebar() {
                   return (
                     <SidebarMenuItem key={item.url}>
                       <SidebarMenuButton asChild isActive={active} tooltip={item.title}>
-                        {item.url.includes("#") ? (
-                          <a href={item.url} className="flex items-center gap-2">
-                            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl ring-1 ${navigationIconTone(item.url)}`}><item.icon className="h-4 w-4" /></span>
-                            <span>{item.title}</span>
-                          </a>
-                        ) : (
-                          <Link to={item.url} className="flex items-center gap-2">
-                            <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl ring-1 ${navigationIconTone(item.url)}`}><item.icon className="h-4 w-4" /></span>
-                            <span>{item.title}</span>
-                          </Link>
-                        )}
+                        <Link to={itemPath} hash={itemHash || undefined} className="flex items-center gap-2">
+                          <span className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl ring-1 ${navigationIconTone(item.url)}`}><item.icon className="h-4 w-4" /></span>
+                          <span>{item.title}</span>
+                        </Link>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   );

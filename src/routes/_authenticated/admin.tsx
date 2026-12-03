@@ -24,6 +24,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { AlertCircle, Crown, Loader2, ShieldAlert, Trash2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/admin")({
   component: AdminPage,
@@ -253,6 +254,7 @@ function SuperOwnersTab() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  const { confirm, dialog } = useConfirmDialog();
   const revokeMut = useMutation({
     mutationFn: (userId: string) => revokeFn({ data: { user_id: userId } }),
     onSuccess: () => {
@@ -265,6 +267,7 @@ function SuperOwnersTab() {
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
+      {dialog}
       <Card className="lg:col-span-2">
         <CardHeader>
           <CardTitle>الملّاك الرئيسيون الحاليون</CardTitle>
@@ -305,10 +308,14 @@ function SuperOwnersTab() {
                           variant="ghost"
                           size="icon"
                           disabled={isSelf || revokeMut.isPending}
-                          onClick={() => {
-                            if (confirm(`إزالة صلاحية المالك الرئيسي من ${r.full_name ?? r.user_id}؟`)) {
-                              revokeMut.mutate(r.user_id);
-                            }
+                          onClick={async () => {
+                            const ok = await confirm({
+                              title: "إزالة صلاحية المالك الرئيسي",
+                              description: `هل تريد إزالة صلاحية المالك الرئيسي من ${r.full_name ?? r.user_id}؟`,
+                              confirmLabel: "إزالة",
+                              destructive: true,
+                            });
+                            if (ok) revokeMut.mutate(r.user_id);
                           }}
                         >
                           <Trash2 className="h-4 w-4 text-destructive" />
@@ -379,8 +386,8 @@ function RolesTab() {
   const qc = useQueryClient();
   const toggleFn = useServerFn(toggleRolePermission);
 
-  const permissions = permQuery.data ?? [];
-  const rolePerms = rpQuery.data ?? [];
+  const permissions = useMemo(() => permQuery.data ?? [], [permQuery.data]);
+  const rolePerms = useMemo(() => rpQuery.data ?? [], [rpQuery.data]);
 
   const grouped = useMemo(() => {
     const g = new Map<string, Permission[]>();

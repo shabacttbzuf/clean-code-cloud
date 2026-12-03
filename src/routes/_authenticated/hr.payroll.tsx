@@ -22,7 +22,8 @@ export const Route = createFileRoute("/_authenticated/hr/payroll")({
 });
 
 type Run = { id: string; branch_id: string | null; period_month: number; period_year: number; status: string; total_gross: number; total_net: number; total_bonuses: number; total_deductions: number; approved_at: string | null; paid_at: string | null; paid_by: string | null; payment_method: "cash" | "card" | "transfer" | null; payment_reference: string | null; cash_session_id: string | null; created_at: string; rejection_reason?: string | null };
-type Item = { id: string; employee_id: string; base_salary: number; bonuses_total: number; deductions_total: number; gross: number; net: number };
+type DeductionDetail = { id?: string | null; type?: string; reason?: string; unapplied_deductions?: number; raw_deductions?: number; applied_deductions?: number };
+type Item = { id: string; employee_id: string; base_salary: number; bonuses_total: number; deductions_total: number; gross: number; net: number; deduction_details?: DeductionDetail[] | null };
 
 const statusLabels: Record<string, string> = { draft: "مسودة", approved: "معتمد", paid: "مدفوع", cancelled: "ملغى", rejected: "مرفوض" };
 const statusColors: Record<string, string> = {
@@ -246,16 +247,28 @@ function PayrollPage() {
                           </tr>
                         </thead>
                         <tbody>
-                          {(items.data ?? []).map((it) => (
-                            <tr key={it.id} className="border-t">
-                              <td className="p-2">{empName(it.employee_id)}</td>
-                              <td className="p-2 num">{formatMoney(it.base_salary)}</td>
-                              <td className="p-2 num text-success">+{formatMoney(it.bonuses_total)}</td>
-                              <td className="p-2 num text-destructive">-{formatMoney(it.deductions_total)}</td>
-                              <td className="p-2 num">{formatMoney(it.gross)}</td>
-                              <td className="p-2 num font-bold text-primary">{formatMoney(it.net)}</td>
-                            </tr>
-                          ))}
+                          {(items.data ?? []).map((it) => {
+                            const excessNote = Array.isArray(it.deduction_details)
+                              ? it.deduction_details.find((d) => d?.type === "unapplied_excess_deduction")
+                              : undefined;
+                            return (
+                              <tr key={it.id} className="border-t">
+                                <td className="p-2">
+                                  <div>{empName(it.employee_id)}</div>
+                                  {excessNote && Number(excessNote.unapplied_deductions ?? 0) > 0 && (
+                                    <div className="mt-0.5 text-[11px] text-amber-600">
+                                      حسميات مؤجلة غير مطبّقة: {formatMoney(Number(excessNote.unapplied_deductions))} (سقف عند الصافي 0)
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="p-2 num">{formatMoney(it.base_salary)}</td>
+                                <td className="p-2 num text-success">+{formatMoney(it.bonuses_total)}</td>
+                                <td className="p-2 num text-destructive">-{formatMoney(it.deductions_total)}</td>
+                                <td className="p-2 num">{formatMoney(it.gross)}</td>
+                                <td className="p-2 num font-bold text-primary">{formatMoney(it.net)}</td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     )}

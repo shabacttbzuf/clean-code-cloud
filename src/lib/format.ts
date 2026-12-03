@@ -41,3 +41,23 @@ export function formatDate(iso: string | null | undefined): string {
     return iso;
   }
 }
+
+export function formatLocalDateKey(date: Date = new Date()): string {
+  return [
+    date.getFullYear(),
+    String(date.getMonth() + 1).padStart(2, "0"),
+    String(date.getDate()).padStart(2, "0"),
+  ].join("-");
+}
+
+export function startOfLocalMonthKey(date: Date = new Date()): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-01`;
+}
+
+export function startOfLocalMonthISO(date: Date = new Date()): string {
+  return new Date(date.getFullYear(), date.getMonth(), 1).toISOString();
+}
+
+export function startOfLocalDayISO(date: Date = new Date()): string {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).toISOString();
+}

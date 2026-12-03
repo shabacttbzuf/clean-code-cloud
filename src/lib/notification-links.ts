@@ -1,6 +1,14 @@
+function hasControlChars(text: string): boolean {
+  for (let i = 0; i < text.length; i += 1) {
+    const code = text.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
 export function safeInternalNotificationPath(value: unknown): string | null {
   if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//")) return null;
-  if (value.includes("\\") || /[\u0000-\u001f\u007f]/.test(value)) return null;
+  if (value.includes("\\") || hasControlChars(value)) return null;
   try {
     const base = "https://internal-notification.invalid";
     const target = new URL(value, base);
@@ -21,7 +29,7 @@ export function notificationPathPermission(value: string): string | null {
     ["/hr/leaves", "hr.leaves.view"],
     ["/hr/compensation", "hr.compensation.view"],
     ["/hr/payroll", "hr.payroll.view"],
-    ["/expense-categories", "expense_categories.manage"],
+    ["/expense-categories", "expense_categories.view"],
     ["/users-admin", "users.manage"],
     ["/team-permissions", "permissions.view"],
     ["/audit-logs", "audit.view"],

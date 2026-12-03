@@ -17,7 +17,9 @@ import { safeHttpUrlSchema } from "@/lib/safe-url";
 import { PageHeader } from "@/components/page-header";
 import { ImageUploader } from "@/components/image-uploader";
 import { formatMoney } from "@/lib/format";
+import { fetchAllQueryRows } from "@/lib/report-analytics";
 import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotency.mjs";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/customers")({
   component: CustomersPage,
@@ -48,27 +50,24 @@ function CustomersPage() {
   const canDeleteCustomer = isSuperOwner || hasPermission("customers.delete") || hasPermission("customers.manage");
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const { confirm, dialog } = useConfirmDialog();
   const [editing, setEditing] = useState<Customer | null>(null);
   const [search, setSearch] = useState("");
   const [accountCustomer, setAccountCustomer] = useState<Customer | null>(null);
   const balances = useQuery({
     queryKey: ["customer-account-balances", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all"],
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("customer_account_balances" as any) as any).select("*").eq("tenant_id", tenantId!);
-      if (error) throw error;
-      return (data ?? []) as Array<{ customer_id: string; invoice_count: number; invoiced_total: number; paid_total: number; refunded_total: number; outstanding_balance: number }>;
-    },
+    queryFn: async () => fetchAllQueryRows<{ customer_id: string; invoice_count: number; invoiced_total: number; paid_total: number; refunded_total: number; outstanding_balance: number }>(
+      (supabase.from("customer_account_balances" as any) as any).select("*").eq("tenant_id", tenantId!).order("customer_id"),
+    ),
     enabled: !!tenantId,
   });
   const balanceByCustomer = useMemo(() => new Map((balances.data ?? []).map((row) => [row.customer_id, row])), [balances.data]);
 
   const q = useQuery({
     queryKey: ["customers", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all"],
-    queryFn: async (): Promise<Customer[]> => {
-      const { data, error } = await (supabase.from("customers" as any) as any).select("*").eq("tenant_id", tenantId!).order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as Customer[];
-    },
+    queryFn: async (): Promise<Customer[]> => fetchAllQueryRows<Customer>(
+      (supabase.from("customers" as any) as any).select("*").eq("tenant_id", tenantId!).order("created_at", { ascending: false }).order("id", { ascending: false }),
+    ),
     enabled: !!tenantId,
   });
 
@@ -180,7 +179,16 @@ function CustomersPage() {
                     {canEditCustomer && <Button size="sm" variant="ghost" className="flex-1" onClick={() => { setEditing(c); setOpen(true); }}>
                       <Edit className="ml-2 h-3 w-3" />تعديل
                     </Button>}
-                    {canDeleteCustomer && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm(`إيقاف العميل "${c.name}"؟ سيبقى سجل حسابه وفواتيره محفوظاً.`)) del.mutate(c.id); }}>
+                    {canDeleteCustomer && <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => {
+                      if (await confirm({
+                        title: "إيقاف العميل",
+                        description: `هل تريد إيقاف العميل "${c.name}"؟ سيبقى سجل حسابه وفواتيره محفوظاً.`,
+                        confirmLabel: "إيقاف",
+                        destructive: true,
+                      })) {
+                        del.mutate(c.id);
+                      }
+                    }}>
                       <Trash2 className="h-3 w-3" />
                     </Button>}
                   </div>
@@ -197,6 +205,7 @@ function CustomersPage() {
           <DialogFooter><Button variant="outline" onClick={() => setAccountCustomer(null)}>إغلاق</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+      {dialog}
     </div>
   );
 }

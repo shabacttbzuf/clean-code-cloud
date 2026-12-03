@@ -58,6 +58,7 @@ function SalesListPage() {
   const { tenantId, tenant, userId, membership, isSuperOwner } = useActiveTenant();
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
 
   const sales = useQuery({
     queryKey: ["sales", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
@@ -68,7 +69,6 @@ function SalesListPage() {
           (supabase.from("sales" as any) as any)
             .select("id, invoice_no, created_at, total, discount, tax_amount, subtotal, payment_method, status, branch_id, cashier_id, order_type, table_name_snapshot")
             .eq("tenant_id", tenantId!)
-            .neq("status", "void")
             .order("created_at", { ascending: false })
             .order("id", { ascending: false }),
         );
@@ -83,7 +83,6 @@ function SalesListPage() {
           supabase.from("sales")
             .select("id, invoice_no, created_at, total, discount, tax_amount, subtotal, payment_method, status, branch_id, cashier_id")
             .eq("tenant_id", tenantId!)
-            .neq("status", "void")
             .order("created_at", { ascending: false })
             .order("id", { ascending: false }),
         );
@@ -108,23 +107,33 @@ function SalesListPage() {
   const filtered = useMemo(() => {
     const list = sales.data ?? [];
     return list.filter((s) => {
+      if (statusFilter !== "all" && s.status !== statusFilter) return false;
       if (methodFilter !== "all" && s.payment_method !== methodFilter) return false;
       if (!search.trim()) return true;
       return String(s.invoice_no).includes(search.trim());
     });
-  }, [sales.data, search, methodFilter]);
+  }, [sales.data, search, methodFilter, statusFilter]);
 
-  const totalSum = filtered.reduce((a, s) => a + Number(s.total) - Number(s.refund_total), 0);
+  const totalSum = filtered.reduce((a, s) => s.status === "void" ? a : a + Number(s.total) - Number(s.refund_total), 0);
 
   return (
     <div className="space-y-6">
-      <PageHeader title="الفواتير" subtitle={`${filtered.length} فاتورة — إجمالي ${formatMoney(totalSum)} ${tenant?.currency ?? ""}`} />
+      <PageHeader title="الفواتير" subtitle={`${filtered.length} فاتورة — إجمالي فعلي ${formatMoney(totalSum)} ${tenant?.currency ?? ""}`} />
 
       <div className="flex flex-col gap-2 sm:flex-row">
         <div className="relative flex-1">
           <Search className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input placeholder="ابحث برقم الفاتورة..." value={search} onChange={(e) => setSearch(e.target.value)} className="pr-9" />
         </div>
+        <Select value={statusFilter} onValueChange={setStatusFilter}>
+          <SelectTrigger className="sm:w-36"><SelectValue placeholder="الحالة" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">كل الحالات</SelectItem>
+            <SelectItem value="completed">مكتملة</SelectItem>
+            <SelectItem value="refunded">مستردة</SelectItem>
+            <SelectItem value="void">ملغاة</SelectItem>
+          </SelectContent>
+        </Select>
         <Select value={methodFilter} onValueChange={setMethodFilter}>
           <SelectTrigger className="sm:w-40"><SelectValue placeholder="طريقة الدفع" /></SelectTrigger>
           <SelectContent>
@@ -162,6 +171,7 @@ function SalesListPage() {
                     <th className="p-3 font-medium">التاريخ</th>
                     <th className="p-3 font-medium">نوع الطلب</th>
                     <th className="p-3 font-medium">الدفع</th>
+                    <th className="p-3 font-medium">الحالة</th>
                     <th className="p-3 font-medium">الخصم</th>
                     <th className="p-3 font-medium">الضريبة</th>
                     <th className="p-3 font-medium">المرتجع</th>
@@ -171,7 +181,7 @@ function SalesListPage() {
                 </thead>
                 <tbody>
                   {filtered.map((s) => (
-                    <tr key={s.id} className="border-t hover:bg-muted/30">
+                    <tr key={s.id} className={`border-t hover:bg-muted/30 ${s.status === "void" ? "opacity-65" : ""}`}>
                       <td className="p-3 font-mono">#{s.invoice_no}</td>
                       <td className="p-3 text-muted-foreground">{formatDateTime(s.created_at)}</td>
                       <td className="p-3 text-xs">{s.order_type === "dine_in" ? "محلي" : s.order_type === "delivery" ? "توصيل" : "سفري"}{s.table_name_snapshot ? <div className="text-[10px] text-muted-foreground">{s.table_name_snapshot}</div> : null}</td>
@@ -180,10 +190,21 @@ function SalesListPage() {
                           {methodLabels[s.payment_method] ?? s.payment_method}
                         </span>
                       </td>
+                      <td className="p-3">
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          s.status === "void"
+                            ? "bg-destructive/15 text-destructive"
+                            : s.status === "refunded"
+                              ? "bg-amber-500/15 text-amber-700 dark:text-amber-400"
+                              : "bg-success/15 text-success"
+                        }`}>
+                          {s.status === "void" ? "ملغاة" : s.status === "refunded" ? "مستردة" : "مكتملة"}
+                        </span>
+                      </td>
                       <td className="p-3 num text-muted-foreground">{formatMoney(s.discount)}</td>
                       <td className="p-3 num text-muted-foreground">{formatMoney(s.tax_amount)}</td>
                       <td className="p-3 num text-destructive">{s.refund_total > 0 ? `-${formatMoney(s.refund_total)}` : "—"}</td>
-                      <td className="p-3 num font-bold text-primary">{formatMoney(Number(s.total) - Number(s.refund_total))}</td>
+                      <td className="p-3 num font-bold text-primary">{s.status === "void" ? "0.00" : formatMoney(Number(s.total) - Number(s.refund_total))}</td>
                       <td className="p-3">
                         <Link to="/sales/$id" params={{ id: s.id }} className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
                           التفاصيل <ChevronLeft className="h-3 w-3" />

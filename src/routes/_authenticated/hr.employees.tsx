@@ -16,7 +16,9 @@ import { z } from "zod";
 import { safeHttpUrlSchema } from "@/lib/safe-url";
 import { PageHeader } from "@/components/page-header";
 import { ImageUploader } from "@/components/image-uploader";
-import { formatMoney, formatDate } from "@/lib/format";
+import { formatMoney, formatDate, formatLocalDateKey } from "@/lib/format";
+import { fetchAllQueryRows } from "@/lib/report-analytics";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/hr/employees")({
   component: EmployeesPage,
@@ -76,6 +78,7 @@ function EmployeesPage() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Employee | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [branchFilter, setBranchFilter] = useState("all");
@@ -85,21 +88,17 @@ function EmployeesPage() {
 
   const q = useQuery({
     queryKey: ["employees", tenantId],
-    queryFn: async (): Promise<Employee[]> => {
-      const { data, error } = await supabase.from("employees").select("*").eq("tenant_id", tenantId!).order("created_at", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as Employee[];
-    },
+    queryFn: async (): Promise<Employee[]> => fetchAllQueryRows<Employee>(
+      supabase.from("employees").select("*").eq("tenant_id", tenantId!).order("created_at", { ascending: false }).order("id", { ascending: false }),
+    ),
     enabled: !!tenantId,
   });
 
   const branches = useQuery({
     queryKey: ["branches-min", tenantId],
-    queryFn: async (): Promise<Branch[]> => {
-      const { data, error } = await supabase.from("branches").select("id, name").eq("tenant_id", tenantId!);
-      if (error) throw error;
-      return (data ?? []) as Branch[];
-    },
+    queryFn: async (): Promise<Branch[]> => fetchAllQueryRows<Branch>(
+      supabase.from("branches").select("id, name").eq("tenant_id", tenantId!).order("name").order("id"),
+    ),
     enabled: !!tenantId,
   });
 
@@ -239,7 +238,16 @@ function EmployeesPage() {
                     {canEditEmployee && <Button size="sm" variant="ghost" className="flex-1" onClick={() => { setEditing(e); setOpen(true); }}>
                       <Edit className="ml-2 h-3 w-3" />تعديل
                     </Button>}
-                    {canDeleteEmployee && <Button size="sm" variant="ghost" className="text-destructive" onClick={() => { if (confirm(`حذف "${e.full_name}"؟`)) del.mutate(e.id); }}>
+                    {canDeleteEmployee && <Button size="sm" variant="ghost" className="text-destructive" onClick={async () => {
+                      if (await confirm({
+                        title: "حذف الموظف",
+                        description: `هل تريد حذف الموظف "${e.full_name}"؟`,
+                        confirmLabel: "حذف",
+                        destructive: true,
+                      })) {
+                        del.mutate(e.id);
+                      }
+                    }}>
                       <Trash2 className="h-3 w-3" />
                     </Button>}
                   </div>
@@ -249,6 +257,7 @@ function EmployeesPage() {
           ))}
         </div>
       )}
+      {dialog}
     </div>
   );
 }
@@ -265,7 +274,7 @@ function EmployeeDialog({ initial, tenantId, companyId, branches, onSubmit, pend
   const [email, setEmail] = useState(initial?.email ?? "");
   const [nationalId, setNationalId] = useState(initial?.national_id ?? "");
   const [branchId, setBranchId] = useState<string | null>(initial?.branch_id ?? null);
-  const [hireDate, setHireDate] = useState(initial?.hire_date ?? new Date().toISOString().slice(0, 10));
+  const [hireDate, setHireDate] = useState(initial?.hire_date ?? formatLocalDateKey());
   const [contractType, setContractType] = useState<any>(initial?.contract_type ?? "full_time");
   const [baseSalary, setBaseSalary] = useState(String(initial?.base_salary ?? 0));
   const [hourlyRate, setHourlyRate] = useState(String(initial?.hourly_rate ?? 0));

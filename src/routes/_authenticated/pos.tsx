@@ -29,9 +29,11 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { formatMoney } from "@/lib/format";
+import { sanitizeSafeHttpUrl } from "@/lib/safe-url";
+import { posWorkspaceStorageKey } from "@/lib/pos-workspace-storage";
 import { getUserSettingsPreferences, formatUserDateTime } from "@/lib/settings-preferences";
 import { calculatePromotionDiscount } from "@/lib/promotion-calculation.mjs";
-import { printInvoiceHTML, type InvoiceData } from "@/lib/invoice-pdf";
+import { printInvoiceWithFallback, type InvoiceData } from "@/lib/invoice-pdf";
 import { PageHeader } from "@/components/page-header";
 import { getMyPosAccessStatus, verifyMyPosPasscode } from "@/lib/pos-access.functions";
 import { offlineCacheKey, withOfflineFallback, OFFLINE_INVENTORY_CACHE_MAX_AGE_MS } from "@/lib/offline-reference-cache";
@@ -94,7 +96,21 @@ const paymentToDb: Record<PaymentUI, "cash" | "card" | "transfer"> = {
 };
 
 const DRAFTS_KEY = "pos-drafts-v1";
-type Draft = { id: string; cart: CartItem[]; discount: string; created_at: string };
+type Draft = {
+  id: string;
+  cart: CartItem[];
+  discount: string;
+  created_at: string;
+  orderType?: "dine_in" | "takeaway" | "delivery";
+  selectedTableId?: string;
+  selectedCustomerId?: string;
+  deliveryName?: string;
+  deliveryPhone?: string;
+  deliveryAddress?: string;
+  deliveryFeeInput?: string;
+  selectedPromotionId?: string;
+  paidAmount?: string;
+};
 type POSWorkspaceSnapshot = {
   branchId: string | null; search: string; catFilter: string; cart: CartItem[];
   discount: string; selectedPromotionId: string; selectedCustomerId: string;
@@ -149,18 +165,37 @@ function loadDrafts(storageKey: string): Draft[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(storageKey) || "[]");
     if (!Array.isArray(value)) return [];
-    return value.filter((draft): draft is Draft => {
-      if (!draft || typeof draft !== "object") return false;
+    const normalized: Draft[] = [];
+    for (const draft of value) {
+      if (!draft || typeof draft !== "object") continue;
       const candidate = draft as Partial<Draft>;
       if (typeof candidate.id !== "string" || typeof candidate.discount !== "string" ||
           typeof candidate.created_at !== "string" || !Number.isFinite(Date.parse(candidate.created_at)) ||
-          !Array.isArray(candidate.cart) || candidate.cart.length === 0) return false;
-      return candidate.cart.every((item) =>
+          !Array.isArray(candidate.cart) || candidate.cart.length === 0) continue;
+      const validCart = candidate.cart.every((item) =>
         !!item && typeof item.product_id === "string" && typeof item.name === "string" &&
         Number.isFinite(item.unit_price) && item.unit_price >= 0 &&
         Number.isInteger(item.quantity) && item.quantity > 0
       );
-    }).slice(0, 100);
+      if (!validCart) continue;
+      normalized.push({
+        id: candidate.id,
+        cart: candidate.cart.map((item) => ({ ...item })),
+        discount: candidate.discount,
+        created_at: candidate.created_at,
+        orderType: ["dine_in", "takeaway", "delivery"].includes(candidate.orderType ?? "") ? candidate.orderType : "takeaway",
+        selectedTableId: typeof candidate.selectedTableId === "string" ? candidate.selectedTableId : "none",
+        selectedCustomerId: typeof candidate.selectedCustomerId === "string" ? candidate.selectedCustomerId : "none",
+        deliveryName: typeof candidate.deliveryName === "string" ? candidate.deliveryName.slice(0, 120) : "",
+        deliveryPhone: typeof candidate.deliveryPhone === "string" ? candidate.deliveryPhone.slice(0, 40) : "",
+        deliveryAddress: typeof candidate.deliveryAddress === "string" ? candidate.deliveryAddress.slice(0, 500) : "",
+        deliveryFeeInput: typeof candidate.deliveryFeeInput === "string" ? candidate.deliveryFeeInput : "0",
+        selectedPromotionId: typeof candidate.selectedPromotionId === "string" ? candidate.selectedPromotionId : "",
+        paidAmount: typeof candidate.paidAmount === "string" ? candidate.paidAmount : "",
+      });
+      if (normalized.length >= 100) break;
+    }
+    return normalized;
   } catch {
     return [];
   }
@@ -225,7 +260,12 @@ function POSWorkspace() {
     }
     setPosPasscode("");
   }, [unlockStorageKey]);
-  const workspaceStorageKey = `pos-workspace-v1:${tenantId ?? "none"}:${userId ?? "none"}`;
+  const workspaceStorageKey = posWorkspaceStorageKey({
+    tenantId,
+    userId,
+    companyId: membership?.company_id,
+    branchId: membership?.branch_id,
+  });
   const restoredWorkspace = useMemo(() => readPOSWorkspaceSnapshot(workspaceStorageKey), [workspaceStorageKey]);
 
   const cashierProfile = useQuery({
@@ -279,7 +319,7 @@ function POSWorkspace() {
       orderType, selectedTableId, deliveryName, deliveryPhone, deliveryAddress,
       deliveryFeeInput, paidAmount, openingBalance, paperSize, reviewOpen, reviewMethod, draftsOpen,
     });
-  }, [workspaceStorageKey, branchId, search, catFilter, cart, discount, selectedPromotionId,
+  }, [workspaceStorageKey, tenantId, userId, branchId, search, catFilter, cart, discount, selectedPromotionId,
     selectedCustomerId, orderType, selectedTableId, deliveryName, deliveryPhone, deliveryAddress,
     deliveryFeeInput, paidAmount, openingBalance, paperSize, reviewOpen, reviewMethod, draftsOpen]);
 
@@ -335,25 +375,34 @@ function POSWorkspace() {
     if (branchId !== fallbackBranchId) setBranchId(fallbackBranchId);
   }, [branches.isSuccess, branches.data, membership?.branch_id, branchId]);
 
-  useEffect(() => {
-    const previousContext = previousBranchContextRef.current;
-    if (previousContext.tenantId === tenantId && previousContext.userId === userId && previousContext.branchId === branchId) return;
-    previousBranchContextRef.current = { tenantId, userId, branchId };
+  const latestOrderRef = useRef({
+    cart,
+    discount,
+    orderType,
+    selectedTableId,
+    selectedCustomerId,
+    deliveryName,
+    deliveryPhone,
+    deliveryAddress,
+    deliveryFeeInput,
+    selectedPromotionId,
+    paidAmount,
+  });
+  latestOrderRef.current = {
+    cart,
+    discount,
+    orderType,
+    selectedTableId,
+    selectedCustomerId,
+    deliveryName,
+    deliveryPhone,
+    deliveryAddress,
+    deliveryFeeInput,
+    selectedPromotionId,
+    paidAmount,
+  };
 
-    if (cart.length > 0 && previousContext.tenantId && previousContext.userId) {
-      const previousDraftKey = `${DRAFTS_KEY}:${previousContext.tenantId}:${previousContext.userId}:${previousContext.branchId ?? "none"}`;
-      const previousDrafts = loadDrafts(previousDraftKey);
-      const branchDraft: Draft = {
-        id: crypto.randomUUID(),
-        cart: cart.map((item) => ({ ...item })),
-        discount,
-        created_at: new Date().toISOString(),
-      };
-      saveDrafts([branchDraft, ...previousDrafts].slice(0, 100), previousDraftKey);
-      toast.info("تم حفظ الفاتورة كمسودة للفرع السابق قبل تغيير الفرع.");
-    }
-
-    // Never carry an invoice, customer, table, promotion or payment amount into another branch.
+  const resetActiveOrder = () => {
     setCart([]);
     setDiscount("0");
     setSelectedPromotionId("");
@@ -365,11 +414,43 @@ function POSWorkspace() {
     setDeliveryAddress("");
     setDeliveryFeeInput("0");
     setPaidAmount("");
-    setOpeningBalance("0");
     setReviewOpen(false);
     setReviewMethod("cash");
+  };
+
+  useEffect(() => {
+    const previousContext = previousBranchContextRef.current;
+    if (previousContext.tenantId === tenantId && previousContext.userId === userId && previousContext.branchId === branchId) return;
+    previousBranchContextRef.current = { tenantId, userId, branchId };
+    const snapshot = latestOrderRef.current;
+
+    if (snapshot.cart.length > 0 && previousContext.tenantId && previousContext.userId) {
+      const previousDraftKey = `${DRAFTS_KEY}:${previousContext.tenantId}:${previousContext.userId}:${previousContext.branchId ?? "none"}`;
+      const previousDrafts = loadDrafts(previousDraftKey);
+      const branchDraft: Draft = {
+        id: crypto.randomUUID(),
+        cart: snapshot.cart.map((item) => ({ ...item })),
+        discount: snapshot.discount,
+        orderType: snapshot.orderType,
+        selectedTableId: snapshot.selectedTableId,
+        selectedCustomerId: snapshot.selectedCustomerId,
+        deliveryName: snapshot.deliveryName,
+        deliveryPhone: snapshot.deliveryPhone,
+        deliveryAddress: snapshot.deliveryAddress,
+        deliveryFeeInput: snapshot.deliveryFeeInput,
+        selectedPromotionId: snapshot.selectedPromotionId,
+        paidAmount: snapshot.paidAmount,
+        created_at: new Date().toISOString(),
+      };
+      saveDrafts([branchDraft, ...previousDrafts].slice(0, 100), previousDraftKey);
+      toast.info("تم حفظ الفاتورة كمسودة للفرع السابق قبل تغيير الفرع.");
+    }
+
+    // Never carry an invoice, customer, table, promotion or payment amount into another branch.
+    resetActiveOrder();
+    setOpeningBalance("0");
     setDraftsOpen(false);
-  }, [branchId, cart, discount, tenantId, userId]);
+  }, [branchId, tenantId, userId]);
 
   const currentBranch = useMemo(
     () => branches.data?.find((b) => b.id === branchId) ?? null,
@@ -774,7 +855,7 @@ function POSWorkspace() {
         ...(selectedPromotionId ? { _promotion_id: selectedPromotionId } : {}),
         _idempotency_key: idempotencyKey,
       };
-      let { data: sale, error: saleErr } = await (supabase.rpc as any)(idempotentRpc, idempotentArgs);
+      const { data: sale, error: saleErr } = await (supabase.rpc as any)(idempotentRpc, idempotentArgs);
 
       if (isMissingRpc(saleErr)) {
         throw new Error("يتطلب إتمام البيع الآمن تطبيق تحديث قاعدة البيانات الخاص بمنع تكرار الفواتير. لم يتم إنشاء أي فاتورة؛ حدّث قاعدة البيانات ثم أعد المحاولة.");
@@ -809,7 +890,7 @@ function POSWorkspace() {
       const inv = buildInvoice(sale, items, method, sale.payment_method);
       try {
         if (userSettings.autoPrint) {
-          const printed = printInvoiceHTML({ ...inv, formatted_created_at: formatUserDateTime(inv.created_at, userSettings) }, paperSize, printWindowRef.current, Number(userSettings.copies));
+          const printed = printInvoiceWithFallback({ ...inv, formatted_created_at: formatUserDateTime(inv.created_at, userSettings) }, paperSize, printWindowRef.current, Number(userSettings.copies));
           if (!printed) toast.warning("تم إصدار الفاتورة، لكن نافذة الطباعة لم تفتح. استخدم زر معاينة الفاتورة.");
         } else {
           printWindowRef.current?.close();
@@ -821,17 +902,7 @@ function POSWorkspace() {
       } finally {
         printWindowRef.current = null;
       }
-      setCart([]);
-      setDiscount("0");
-      setSelectedPromotionId("");
-      setSelectedCustomerId("none");
-      setPaidAmount("");
-      setOrderType("takeaway");
-      setSelectedTableId("none");
-      setDeliveryName("");
-      setDeliveryPhone("");
-      setDeliveryAddress("");
-      setDeliveryFeeInput("0");
+      resetActiveOrder();
       void qc.invalidateQueries({ queryKey: ["pos-restaurant-tables", tenantId] });
       qc.invalidateQueries({ queryKey: ["sales"] });
       qc.invalidateQueries({ queryKey: ["inventory"] });
@@ -860,26 +931,51 @@ function POSWorkspace() {
     checkoutMut.mutate(reviewMethod);
   };
 
+  const buildCurrentDraft = (): Draft => ({
+    id: crypto.randomUUID(),
+    cart: cart.map((item) => ({ ...item })),
+    discount,
+    orderType,
+    selectedTableId,
+    selectedCustomerId,
+    deliveryName,
+    deliveryPhone,
+    deliveryAddress,
+    deliveryFeeInput,
+    selectedPromotionId,
+    paidAmount,
+    created_at: new Date().toISOString(),
+  });
+
   const holdOrDraft = (label: string) => {
     if (cart.length === 0) return toast.info("السلة فارغة");
     const list = loadDrafts(draftsStorageKey);
-    const d: Draft = { id: crypto.randomUUID(), cart, discount, created_at: new Date().toISOString() };
-    list.unshift(d);
+    list.unshift(buildCurrentDraft());
     saveDrafts(list, draftsStorageKey);
     setDrafts(list);
-    setCart([]);
-    setDiscount("0");
+    resetActiveOrder();
     toast.success(label);
   };
   const restoreDraft = (d: Draft) => {
+    const hadCurrentCart = cart.length > 0;
     const list = loadDrafts(draftsStorageKey).filter((x) => x.id !== d.id);
-    if (cart.length > 0) list.unshift({ id: crypto.randomUUID(), cart, discount, created_at: new Date().toISOString() });
+    if (hadCurrentCart) list.unshift(buildCurrentDraft());
     saveDrafts(list, draftsStorageKey);
     setDrafts(list);
-    setCart(d.cart);
+    setCart(d.cart.map((item) => ({ ...item })));
     setDiscount(d.discount);
+    setOrderType(d.orderType ?? "takeaway");
+    setSelectedTableId(d.selectedTableId ?? "none");
+    setSelectedCustomerId(d.selectedCustomerId ?? "none");
+    setDeliveryName(d.deliveryName ?? "");
+    setDeliveryPhone(d.deliveryPhone ?? "");
+    setDeliveryAddress(d.deliveryAddress ?? "");
+    setDeliveryFeeInput(d.deliveryFeeInput ?? "0");
+    setSelectedPromotionId(d.selectedPromotionId ?? "");
+    setPaidAmount(d.paidAmount ?? "");
+    setReviewOpen(false);
     setDraftsOpen(false);
-    if (cart.length > 0) toast.info("حُفظت الفاتورة الحالية كمسودة قبل استعادة المختارة");
+    if (hadCurrentCart) toast.info("حُفظت الفاتورة الحالية كمسودة قبل استعادة المختارة");
   };
   const deleteDraft = (id: string) => {
     const list = loadDrafts(draftsStorageKey).filter((draft) => draft.id !== id);
@@ -890,7 +986,8 @@ function POSWorkspace() {
   const getDraftTotal = (draft: Draft) => {
     const subtotal = draft.cart.reduce((sum, item) => sum + item.unit_price * item.quantity, 0);
     const discountValue = Math.min(subtotal, Math.max(0, Number(draft.discount) || 0));
-    return subtotal - discountValue + (subtotal - discountValue) * (taxRate / 100);
+    const draftDeliveryFee = draft.orderType === "delivery" ? Math.max(0, Number(draft.deliveryFeeInput) || 0) : 0;
+    return subtotal - discountValue + (subtotal - discountValue) * (taxRate / 100) + draftDeliveryFee;
   };
 
   const printPreview = () => {
@@ -907,7 +1004,8 @@ function POSWorkspace() {
       cart,
       "cash",
     );
-    printInvoiceHTML({ ...inv, formatted_created_at: formatUserDateTime(inv.created_at, userSettings) }, paperSize, null, Number(userSettings.copies));
+    const opened = printInvoiceWithFallback({ ...inv, formatted_created_at: formatUserDateTime(inv.created_at, userSettings) }, paperSize, undefined, Number(userSettings.copies));
+    if (!opened) toast.warning("تعذر فتح معاينة الطباعة على هذا المتصفح");
   };
 
   if (branches.isLoading || openSession.isLoading) {
@@ -1051,13 +1149,15 @@ function POSWorkspace() {
       {posPromos.data && posPromos.data.length > 0 && (
         <div className="flex shrink-0 gap-2 overflow-x-auto">
           {posPromos.data.map((promo) => {
+            const safeImageUrl = sanitizeSafeHttpUrl(promo.image_url);
+            const safeTargetUrl = sanitizeSafeHttpUrl(promo.target_url);
             const card = (
               <div className="relative flex h-14 min-w-[220px] flex-1 items-center overflow-hidden rounded-lg border bg-card px-3">
-                {promo.image_url && <img src={promo.image_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />}
+                {safeImageUrl && <img src={safeImageUrl} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />}
                 <div className="relative z-[1] min-w-0"><div className="truncate text-xs font-bold">{promo.title}</div>{promo.description && <div className="truncate text-[10px] text-muted-foreground">{promo.description}</div>}</div>
               </div>
             );
-            return promo.target_url ? <a key={promo.id} href={promo.target_url} target="_blank" rel="noopener noreferrer" onClick={() => void recordCampaignEvent(promo.id, "click")} className="min-w-0 flex-1">{card}</a> : <div key={promo.id} className="min-w-0 flex-1">{card}</div>;
+            return safeTargetUrl ? <a key={promo.id} href={safeTargetUrl} target="_blank" rel="noopener noreferrer" onClick={() => void recordCampaignEvent(promo.id, "click")} className="min-w-0 flex-1">{card}</a> : <div key={promo.id} className="min-w-0 flex-1">{card}</div>;
           })}
         </div>
       )}
@@ -1190,7 +1290,7 @@ function POSWorkspace() {
               <Button variant="outline" size="sm" className="h-8 px-1 text-[10px]" onClick={() => holdOrDraft("تم تعليق الفاتورة")}><Pause className="ml-0.5 h-3 w-3" />تعليق</Button>
               <Button variant="outline" size="sm" className="h-8 px-1 text-[10px]" onClick={() => holdOrDraft("تم حفظ المسودة")}><Save className="ml-0.5 h-3 w-3" />مسودة</Button>
               <Button variant="outline" size="sm" className="h-8 px-1 text-[10px]" onClick={printPreview}><Printer className="ml-0.5 h-3 w-3" />معاينة</Button>
-              <Button variant="outline" size="sm" className="h-8 px-1 text-[10px] text-destructive" onClick={() => { setCart([]); setDiscount("0"); }} disabled={cart.length === 0}><X className="ml-0.5 h-3 w-3" />إلغاء</Button>
+              <Button variant="outline" size="sm" className="h-8 px-1 text-[10px] text-destructive" onClick={resetActiveOrder} disabled={cart.length === 0}><X className="ml-0.5 h-3 w-3" />إلغاء</Button>
             </div>
             <Button size="sm" className="mt-1.5 h-10 bg-success text-sm font-bold text-success-foreground hover:bg-success/90" onClick={() => beginCheckout("cash")} disabled={checkoutMut.isPending || cart.length === 0}>
               <CheckCircle2 className="ml-1 h-4 w-4" />مراجعة وإتمام البيع

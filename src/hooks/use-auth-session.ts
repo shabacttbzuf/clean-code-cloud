@@ -4,7 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 
 export type Membership = {
   tenant_id: string;
-  role: "owner" | "manager" | "accountant" | "cashier" | "warehouse" | "waiter";
+  role: "owner" | "manager" | "accountant" | "cashier" | "warehouse" | "waiter" | "kitchen";
   branch_id: string | null;
 };
 

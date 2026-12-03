@@ -317,7 +317,13 @@
 
 162. `supabase/migrations/20261203020000_cash_session_expected_preview.sql`
 
-**الإجمالي: 162 ترحيلاً.**
+163. `supabase/migrations/20261204010000_fix_cash_session_preview_and_private_definers.sql`
+
+164. `supabase/migrations/20261204020000_void_sale_idempotent.sql`
+
+165. `supabase/migrations/20261204030000_payroll_prorata_safe_net_and_approve_rpc.sql`
+
+**الإجمالي: 165 ترحيلاً.**
 
 ملاحظة مصالحة: ترحيل تحسين سياسات notification_reads طُبق مرة واحدة على الإنتاج بالإصدار `20261130194848`.
 ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق مرة واحدة على الإنتاج بالإصدار `20261130203911`.

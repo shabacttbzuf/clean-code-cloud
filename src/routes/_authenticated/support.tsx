@@ -237,6 +237,7 @@ function SupportPage() {
     window.addEventListener("online", scheduleCheck);
     window.addEventListener("offline", scheduleCheck);
     document.addEventListener("visibilitychange", onVisibility);
+    const activeControllers = activeControllersRef.current;
     return () => {
       mountedRef.current = false;
       window.clearInterval(interval);
@@ -244,8 +245,8 @@ function SupportPage() {
       window.removeEventListener("online", scheduleCheck);
       window.removeEventListener("offline", scheduleCheck);
       document.removeEventListener("visibilitychange", onVisibility);
-      activeControllersRef.current.forEach((controller) => controller.abort());
-      activeControllersRef.current.clear();
+      activeControllers.forEach((controller) => controller.abort());
+      activeControllers.clear();
     };
   }, [checkServices]);
 

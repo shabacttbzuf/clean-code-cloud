@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Search, Loader2, ArrowLeftRight, ArrowUp, ArrowDown, Settings2, ShoppingCart } from "lucide-react";
 import { formatMoney, formatDateTime } from "@/lib/format";
+import { fetchAllQueryRows, fetchRowsByBatches } from "@/lib/report-analytics";
 import { PageHeader } from "@/components/page-header";
 
 export const Route = createFileRoute("/_authenticated/inventory/movements")({
@@ -41,23 +42,29 @@ function MovementsPage() {
   const q = useQuery({
     queryKey: ["inventory-movements", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all", isSuperOwner],
     queryFn: async () => {
-      const { data, error } = await supabase
-        .from("inventory_transactions")
-        .select("*")
-        .eq("tenant_id", tenantId!)
-        .order("created_at", { ascending: false })
-        .limit(300);
-      if (error) throw error;
-      const list = (data ?? []) as Txn[];
+      const list = await fetchAllQueryRows<Txn>(
+        supabase
+          .from("inventory_transactions")
+          .select("*")
+          .eq("tenant_id", tenantId!)
+          .order("created_at", { ascending: false })
+          .order("id", { ascending: false }),
+      );
 
       const productIds = Array.from(new Set(list.map((t) => t.product_id)));
       const branchIds = Array.from(new Set(list.map((t) => t.branch_id)));
-      const [prodRes, brRes] = await Promise.all([
-        productIds.length > 0 ? supabase.from("products").select("id, name, unit").in("id", productIds) : Promise.resolve({ data: [] }),
-        branchIds.length > 0 ? supabase.from("branches").select("id, name").in("id", branchIds) : Promise.resolve({ data: [] }),
+      const [prodRows, brRows] = await Promise.all([
+        productIds.length > 0
+          ? fetchRowsByBatches<{ id: string; name: string; unit: string }>(productIds, (batch) =>
+              supabase.from("products").select("id, name, unit").in("id", batch).order("id"))
+          : Promise.resolve([]),
+        branchIds.length > 0
+          ? fetchRowsByBatches<{ id: string; name: string }>(branchIds, (batch) =>
+              supabase.from("branches").select("id, name").in("id", batch).order("id"))
+          : Promise.resolve([]),
       ]);
-      const prodMap = new Map((prodRes.data ?? []).map((p) => [(p as { id: string }).id, p as { name: string; unit: string }]));
-      const brMap = new Map((brRes.data ?? []).map((b) => [(b as { id: string }).id, (b as { name: string }).name]));
+      const prodMap = new Map(prodRows.map((p) => [p.id, { name: p.name, unit: p.unit }]));
+      const brMap = new Map(brRows.map((b) => [b.id, b.name]));
       return { list, prodMap, brMap };
     },
     enabled: !!tenantId,

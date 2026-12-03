@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { Loader2, Plus, Trash2, ShieldAlert, Copy, Pencil, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useSuperOwner } from "@/hooks/use-super-owner";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/roles")({ component: RolesPage });
 
@@ -45,6 +46,7 @@ function RolesPage() {
   const [selected, setSelected] = useState<string | null>(null);
   const [roleSearch, setRoleSearch] = useState("");
   const [permissionSearch, setPermissionSearch] = useState("");
+  const { confirm, dialog } = useConfirmDialog();
   const canAccess = isSuperOwner || hasPermission("roles.view");
   const canManage = isSuperOwner || hasPermission("roles.manage");
 
@@ -242,9 +244,16 @@ function RolesPage() {
                           setForm({ name: r.name, description: r.description ?? "", copy_from_builtin: "", copy_from_custom: "" });
                           setOpen(true);
                         }}><Pencil className="h-3 w-3" /></Button>
-                        <Button size="icon" variant="ghost" aria-label="حذف الدور" onClick={(e) => {
+                        <Button size="icon" variant="ghost" aria-label="حذف الدور" onClick={async (e) => {
                           e.stopPropagation();
-                          if (confirm("حذف الدور المخصص؟")) del.mutate(r.id);
+                          if (await confirm({
+                            title: "حذف الدور المخصص",
+                            description: `هل تريد حذف الدور "${r.name}"؟`,
+                            confirmLabel: "حذف",
+                            destructive: true,
+                          })) {
+                            del.mutate(r.id);
+                          }
                         }}><Trash2 className="h-3 w-3" /></Button>
                       </div>
                     )}
@@ -369,6 +378,7 @@ function RolesPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>}
+      {dialog}
     </div>
   );
 }

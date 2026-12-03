@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
@@ -39,6 +39,7 @@ function KitchenPage() {
   const { tenantId, userId, membership, isSuperOwner, hasPermission } = useActiveTenant();
   const canManage = hasPermission("kitchen.manage");
   const qc = useQueryClient();
+  const kitchenChannelId = useId();
   const [branchId, setBranchId] = useState<string>(membership?.branch_id ?? "");
 
   const branches = useQuery({
@@ -131,14 +132,14 @@ function KitchenPage() {
 
   useEffect(() => {
     if (!tenantId) return;
-    const channel = supabase.channel(`kitchen-orders-${tenantId}`)
+    const channel = supabase.channel(`kitchen-orders-${tenantId}-${kitchenChannelId}`)
       .on("postgres_changes", { event: "*", schema: "public", table: "kitchen_orders", filter: `tenant_id=eq.${tenantId}` }, () => {
         void qc.invalidateQueries({ queryKey: ["kitchen-queue", tenantId] });
         void qc.invalidateQueries({ queryKey: ["kitchen-daily-metrics", tenantId] });
       })
       .subscribe();
     return () => { void supabase.removeChannel(channel); };
-  }, [tenantId, qc]);
+  }, [tenantId, qc, kitchenChannelId]);
 
   useEffect(() => {
     const refreshAfterSync = () => {
@@ -147,7 +148,7 @@ function KitchenPage() {
     };
     window.addEventListener("offline-sync:changed", refreshAfterSync);
     return () => window.removeEventListener("offline-sync:changed", refreshAfterSync);
-  }, [qc, tenantId, branchId]);
+  }, [qc, tenantId, branchId, userId]);
 
   const statusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: "preparing" | "ready" | "delivered" }) => {

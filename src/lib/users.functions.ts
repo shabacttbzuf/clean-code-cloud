@@ -443,10 +443,35 @@ export const updateUserPassword = createServerFn({ method: "POST" })
       await assertTargetBelongsToTenant(supabaseAdmin, data.user_id, data.tenant_id!);
       await assertTargetRoleManageable(context.supabase, supabaseAdmin, context.userId, data.user_id, data.tenant_id!);
     }
+    const { data: currentProfile, error: profReadError } = await supabaseAdmin
+      .from("profiles")
+      .select("status")
+      .eq("id", data.user_id)
+      .maybeSingle();
+    if (profReadError) throw new Error(profReadError.message);
+
     const { error } = await supabaseAdmin.auth.admin.updateUserById(data.user_id, {
       password: data.new_password,
     });
     if (error) throw new Error(error.message);
+
+    const profilePatch: {
+      must_change_password: boolean;
+      password_changed_at: string;
+      status?: "active";
+    } = {
+      must_change_password: false,
+      password_changed_at: new Date().toISOString(),
+    };
+    if (currentProfile?.status === "password_expired") {
+      profilePatch.status = "active";
+    }
+    const { error: profUpdateError } = await supabaseAdmin
+      .from("profiles")
+      .update(profilePatch)
+      .eq("id", data.user_id);
+    if (profUpdateError) throw new Error(profUpdateError.message);
+
     return { ok: true };
   });
 

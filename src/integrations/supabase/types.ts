@@ -2685,6 +2685,11 @@ export type Database = {
           tenant_id: string
           total: number
           updated_at: string
+          voided_at: string | null
+          voided_by: string | null
+          void_reason: string | null
+          void_idempotency_key: string | null
+          void_idempotency_hash: string | null
         }
         Insert: {
           branch_id: string
@@ -2711,6 +2716,11 @@ export type Database = {
           tenant_id: string
           total?: number
           updated_at?: string
+          voided_at?: string | null
+          voided_by?: string | null
+          void_reason?: string | null
+          void_idempotency_key?: string | null
+          void_idempotency_hash?: string | null
         }
         Update: {
           branch_id?: string
@@ -2737,6 +2747,11 @@ export type Database = {
           tenant_id?: string
           total?: number
           updated_at?: string
+          voided_at?: string | null
+          voided_by?: string | null
+          void_reason?: string | null
+          void_idempotency_key?: string | null
+          void_idempotency_hash?: string | null
         }
         Relationships: [
           {
@@ -3841,6 +3856,15 @@ export type Database = {
         }
         Returns: Database["public"]["Tables"]["sale_refunds"]["Row"]
       }
+      void_sale_idempotent: {
+        Args: {
+          _idempotency_key: string
+          _reason: string
+          _sale_id: string
+          _tenant_id: string
+        }
+        Returns: Database["public"]["Tables"]["sales"]["Row"]
+      }
       create_sale_refund: {
         Args: {
           _items: Json
@@ -3947,6 +3971,13 @@ export type Database = {
           _tenant_id: string
         }
         Returns: Database["public"]["Tables"]["customer_payments"]["Row"]
+      }
+      approve_payroll_run: {
+        Args: {
+          _run_id: string
+          _tenant_id: string
+        }
+        Returns: Json
       }
       mark_payroll_paid: {
         Args: {

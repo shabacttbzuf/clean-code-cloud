@@ -62,6 +62,27 @@ export async function fetchAllRows<T>(
   }
 }
 
+export async function fetchAllQueryRows<T>(
+  query: { range: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }> },
+  pageSize = 500,
+): Promise<T[]> {
+  return fetchAllRows<T>((from, to) => query.range(from, to) as PromiseLike<{ data: T[] | null; error: { message: string } | null }>, pageSize);
+}
+
+export async function fetchRowsByBatches<T>(
+  ids: readonly string[],
+  loadBatch: (batch: string[]) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
+  batchSize = 200,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const { data, error } = await loadBatch(ids.slice(i, i + batchSize));
+    if (error) throw new Error(error.message);
+    rows.push(...((data ?? []) as T[]));
+  }
+  return rows;
+}
+
 export type CsvValue = string | number | null | undefined;
 
 /**
@@ -71,9 +92,15 @@ export type CsvValue = string | number | null | undefined;
 export function buildCsv(rows: readonly Record<string, CsvValue>[]): string {
   if (rows.length === 0) return "";
   const headers = Object.keys(rows[0]);
+  const startsWithFormulaPrefix = (raw: string): boolean => {
+    let idx = 0;
+    while (idx < raw.length && raw.charCodeAt(idx) <= 0x20) idx += 1;
+    const first = raw[idx];
+    return first === "=" || first === "+" || first === "-" || first === "@";
+  };
   const escapeCell = (value: CsvValue): string => {
     let text = value == null ? "" : String(value);
-    if (typeof value === "string" && /^[\u0000-\u0020]*[=+\-@]/.test(value)) {
+    if (typeof value === "string" && startsWithFormulaPrefix(value)) {
       text = "'" + text;
     }
     return `"${text.replace(/"/g, '""')}"`;

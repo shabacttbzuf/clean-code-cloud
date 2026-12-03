@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Image, Loader2, Megaphone, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { sanitizeSafeHttpUrl } from "@/lib/safe-url";
 
 export const Route = createFileRoute("/_authenticated/ads")({ component: AdsPage });
 
@@ -226,13 +227,10 @@ export function AdsPage() {
       const cleanTitle = title.trim();
       if (cleanTitle.length < 2 || cleanTitle.length > 120) throw new Error("عنوان الإعلان يجب أن يكون بين حرفين و120 حرفاً");
       if (description.length > 500) throw new Error("الوصف أطول من 500 حرف");
-      if (targetUrl) {
-        try {
-          const parsedTarget = new URL(targetUrl);
-          if (parsedTarget.protocol !== "https:" && parsedTarget.protocol !== "http:") throw new Error("invalid protocol");
-        } catch {
-          throw new Error("رابط الوجهة يجب أن يكون صالحاً ويبدأ بـ https:// أو http://");
-        }
+      const trimmedTarget = targetUrl.trim();
+      const safeTargetUrl = trimmedTarget ? sanitizeSafeHttpUrl(trimmedTarget) : null;
+      if (trimmedTarget && !safeTargetUrl) {
+        throw new Error("رابط الوجهة يجب أن يكون صالحاً ويبدأ بـ https:// أو http:// دون بيانات اعتماد مضمنة");
       }
       if (startsAt && Number.isNaN(new Date(startsAt).getTime())) throw new Error("تاريخ بداية الإعلان غير صالح");
       if (endsAt && Number.isNaN(new Date(endsAt).getTime())) throw new Error("تاريخ نهاية الإعلان غير صالح");
@@ -268,8 +266,8 @@ export function AdsPage() {
         advertising_space_id: adSpaceId || null,
         title: cleanTitle,
         description: description.trim(),
-        image_url: imageUrl || null,
-        target_url: targetUrl.trim() || null,
+        image_url: sanitizeSafeHttpUrl(imageUrl),
+        target_url: safeTargetUrl,
         placement,
         sort_order: normalizedSortOrder,
         starts_at: startsAt ? new Date(startsAt).toISOString() : null,
@@ -514,7 +512,7 @@ export function AdsPage() {
               const canApproveCampaign = canApproveAds && inCampaignScope;
               const canDeleteCampaign = canDeleteAds && inCampaignScope;
               return <div key={campaign.id} className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
-                {campaign.image_url && <img src={campaign.image_url} alt="" className="h-14 w-20 rounded object-cover" />}
+                {sanitizeSafeHttpUrl(campaign.image_url) && <img src={sanitizeSafeHttpUrl(campaign.image_url)!} alt="" className="h-14 w-20 rounded object-cover" />}
                 <div className="min-w-0 flex-1"><div className="font-medium">{campaign.title}</div><div className="text-xs text-muted-foreground">{PLACEMENT_LABELS[campaign.placement] ?? campaign.placement}{campaign.target_branch_ids?.length ? ` · ${campaign.target_branch_ids.length} فروع مستهدفة` : campaign.branch_id ? " · حملة مخصصة لفرع" : " · جميع الفروع"} · {campaign.status === "active" ? "نشط" : campaign.status === "paused" ? "متوقف" : campaign.status === "archived" ? "مؤرشف" : "مسودة"}{campaign.starts_at ? ` · يبدأ ${new Date(campaign.starts_at).toLocaleString("ar")}` : ""}{campaign.ends_at ? ` · ينتهي ${new Date(campaign.ends_at).toLocaleString("ar")}` : ""}</div>
                   {canManageAnalytics && <div className="mt-1 text-xs text-muted-foreground" aria-label="إحصاءات الحملة">
                     {analytics.isLoading ? "جارٍ تحميل الإحصاءات..." : analytics.isError ? "تعذر تحميل الإحصاءات" : (() => {

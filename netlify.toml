@@ -2,4 +2,9 @@
 
 [build]
   command = "bun run build"
-  publish = "dist"
+  publish = ".output/public"
+
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"

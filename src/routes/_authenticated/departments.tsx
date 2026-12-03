@@ -16,6 +16,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Loader2, Plus, Pencil, Trash2, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/departments")({ component: DepartmentsPage });
 
@@ -26,6 +27,7 @@ function DepartmentsPage() {
   const delFn = useServerFn(deleteDepartment);
   const [editing, setEditing] = useState<any | null>(null);
   const [open, setOpen] = useState(false);
+  const { confirm, dialog } = useConfirmDialog();
 
   const canView = isSuperOwner || hasPermission("departments.view") || hasPermission("departments.manage");
   const canCreate = isSuperOwner || hasPermission("departments.create") || hasPermission("departments.manage");
@@ -133,7 +135,16 @@ function DepartmentsPage() {
                 {canEdit && <Button size="sm" variant="ghost" onClick={() => { setEditing(d); setOpen(true); }}>
                   <Pencil className="h-3 w-3" />
                 </Button>}
-                {canDelete && <Button size="sm" variant="ghost" onClick={() => confirm("حذف؟") && del.mutate(d.id)}>
+                {canDelete && <Button size="sm" variant="ghost" onClick={async () => {
+                  if (await confirm({
+                    title: "حذف القسم",
+                    description: `هل تريد حذف القسم "${d.name}"؟`,
+                    confirmLabel: "حذف",
+                    destructive: true,
+                  })) {
+                    del.mutate(d.id);
+                  }
+                }}>
                   <Trash2 className="h-3 w-3" />
                 </Button>}
               </div>}
@@ -225,6 +236,7 @@ function DepartmentsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {dialog}
     </div>
   );
 }

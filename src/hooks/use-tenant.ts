@@ -4,7 +4,7 @@ import { OFFLINE_AUTH_CACHE_MAX_AGE_MS, withOfflineFallback } from "@/lib/offlin
 
 export type Membership = {
   tenant_id: string;
-  role: "owner" | "manager" | "accountant" | "cashier" | "warehouse" | "waiter";
+  role: "owner" | "manager" | "accountant" | "cashier" | "warehouse" | "waiter" | "kitchen";
   branch_id: string | null;
   company_id?: string | null;
   custom_role_id?: string | null;

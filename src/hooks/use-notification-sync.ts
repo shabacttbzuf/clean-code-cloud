@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useId } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -10,6 +10,7 @@ import { supabase } from "@/integrations/supabase/client";
  */
 export function useNotificationSync(tenantId?: string | null, userId?: string | null) {
   const queryClient = useQueryClient();
+  const channelInstanceId = useId();
 
   useEffect(() => {
     if (!tenantId || !userId) return;
@@ -20,7 +21,7 @@ export function useNotificationSync(tenantId?: string | null, userId?: string | 
     };
 
     const channel = supabase
-      .channel(`notification-sync:${tenantId}:${userId}`)
+      .channel(`notification-sync:${tenantId}:${userId}:${channelInstanceId}`)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "notifications", filter: `tenant_id=eq.${tenantId}` },
@@ -34,7 +35,7 @@ export function useNotificationSync(tenantId?: string | null, userId?: string | 
       .subscribe((status) => {
         // Realtime is an accelerator, not the delivery source of truth. A failed
         // channel immediately refetches; the 30s query poll remains the safety net.
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") refresh();
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") refresh();
       });
 
     const onOnline = () => refresh();
@@ -49,5 +50,5 @@ export function useNotificationSync(tenantId?: string | null, userId?: string | 
       document.removeEventListener("visibilitychange", onVisibility);
       void supabase.removeChannel(channel);
     };
-  }, [tenantId, userId, queryClient]);
+  }, [tenantId, userId, queryClient, channelInstanceId]);
 }

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
+import { sanitizeSafeHttpUrl } from "@/lib/safe-url";
 
 type PlacementKey = "welcome" | "main" | "sidebar" | "offers" | "in_page" | "dashboard_banner" | "dashboard_card" | "pos_promo";
 type Campaign = {
@@ -14,16 +15,6 @@ type Campaign = {
   ends_at: string | null;
   target_branch_ids: string[];
 };
-
-function safeTarget(value: string | null) {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
-  } catch {
-    return null;
-  }
-}
 
 /** Displays a published campaign only when its managed ad space is active and in scope. */
 export function AdPlacement({ placement, variant = "card" }: {
@@ -85,14 +76,22 @@ export function AdPlacement({ placement, variant = "card" }: {
   });
 
   const campaign = adQuery.data;
+  const recordCampaignEvent = async (campaignId: string, eventType: "impression" | "click") => {
+    const rpc = supabase.rpc as unknown as (
+      fn: string,
+      args: { _campaign_id: string; _event_type: "impression" | "click" },
+    ) => Promise<{ error: { message?: string } | null }>;
+    return rpc("record_marketing_campaign_event", {
+      _campaign_id: campaignId,
+      _event_type: eventType,
+    });
+  };
+
   useEffect(() => {
     if (!campaign?.id) return;
     void (async () => {
       try {
-        const { error } = await (supabase.rpc as any)("record_marketing_campaign_event", {
-          _campaign_id: campaign.id,
-          _event_type: "impression",
-        });
+        const { error } = await recordCampaignEvent(campaign.id, "impression");
         if (error) console.warn("Ad placement impression tracking failed", error);
       } catch (error) {
         console.warn("Ad placement impression tracking failed", error);
@@ -101,15 +100,13 @@ export function AdPlacement({ placement, variant = "card" }: {
   }, [campaign?.id]);
 
   if (!campaign) return null;
-  const target = safeTarget(campaign.target_url);
+  const target = sanitizeSafeHttpUrl(campaign.target_url);
+  const safeImage = sanitizeSafeHttpUrl(campaign.image_url);
   const trackClick = () => {
     if (!campaign.id) return;
     void (async () => {
       try {
-        await (supabase.rpc as any)("record_marketing_campaign_event", {
-          _campaign_id: campaign.id,
-          _event_type: "click",
-        });
+        await recordCampaignEvent(campaign.id, "click");
       } catch (error) {
         console.warn("Ad placement click tracking failed", error);
       }
@@ -120,7 +117,7 @@ export function AdPlacement({ placement, variant = "card" }: {
     <section aria-label="إعلان" className={variant === "banner"
       ? "relative overflow-hidden rounded-2xl border bg-card shadow-sm"
       : "relative overflow-hidden rounded-xl border bg-card shadow-sm"}>
-      {campaign.image_url ? <img src={campaign.image_url} alt="" loading="lazy"
+      {safeImage ? <img src={safeImage} alt="" loading="lazy"
         className={variant === "banner" ? "absolute inset-0 h-full w-full object-cover opacity-25" : "h-32 w-full object-cover"} /> : null}
       <div className={variant === "banner"
         ? "relative flex min-h-32 items-center bg-gradient-to-l from-background/95 via-background/85 to-background/45 p-4 sm:p-6"

@@ -106,8 +106,8 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:title", content: "نظام إدارة الأعمال — Business Management System" },
       { name: "twitter:description", content: "نظام محاسبي احترافي متكامل لإدارة المطاعم: الفروع، المنتجات، المخزون، المبيعات، والتقارير المالية." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/2546aa3a-4544-4f9b-9918-fa74af3babf6/id-preview-bf981b62--2a66f0d7-6e7a-44db-a0b3-b5233ce90fc1.lovable.app-1783506986801.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/2546aa3a-4544-4f9b-9918-fa74af3babf6/id-preview-bf981b62--2a66f0d7-6e7a-44db-a0b3-b5233ce90fc1.lovable.app-1783506986801.png" },
+      { property: "og:image", content: "/icon.svg" },
+      { name: "twitter:image", content: "/icon.svg" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },

@@ -37,6 +37,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { Loader2, Search, ShieldAlert, KeyRound, UserCheck, Ban, Snowflake, Archive } from "lucide-react";
 import { toast } from "sonner";
+import { resolveAvatarUrl } from "@/lib/storage";
 
 export const Route = createFileRoute("/_authenticated/users-admin")({
   component: UsersAdminPage,
@@ -65,6 +66,7 @@ type EnterpriseUser = {
   role?: string | null;
   custom_role_id?: string | null;
   custom_role_name?: string | null;
+  roles_list?: string[];
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -126,12 +128,27 @@ function UsersAdminPage() {
         : { data: [], error: null };
       if (customRolesError) throw customRolesError;
       const customMap = new Map((customRoles ?? []).map((r) => [r.id, r.name] as const));
-      const roleMap = new Map((roles ?? []).map((r) => [r.user_id, r] as const));
-      return (profiles ?? []).map((p) => {
-        const assignment = roleMap.get(p.id);
-        return { ...p, role: assignment?.role ?? null, custom_role_id: assignment?.custom_role_id ?? null,
-          custom_role_name: assignment?.custom_role_id ? customMap.get(assignment.custom_role_id) ?? "دور مخصص" : null };
-      }) as EnterpriseUser[];
+      const rolesByUser = new Map<string, typeof roles>();
+      for (const r of roles ?? []) {
+        const list = rolesByUser.get(r.user_id) ?? [];
+        list.push(r);
+        rolesByUser.set(r.user_id, list);
+      }
+      return Promise.all((profiles ?? []).map(async (p) => {
+        const assignments = rolesByUser.get(p.id) ?? [];
+        const assignment = assignments[0];
+        const rolesList = assignments.map((r) =>
+          r.custom_role_id ? (customMap.get(r.custom_role_id) ?? "دور مخصص") : r.role,
+        );
+        return {
+          ...p,
+          avatar_url: await resolveAvatarUrl(p.avatar_url ?? null),
+          role: assignment?.role ?? null,
+          custom_role_id: assignment?.custom_role_id ?? null,
+          custom_role_name: assignment?.custom_role_id ? customMap.get(assignment.custom_role_id) ?? "دور مخصص" : null,
+          roles_list: rolesList.length ? rolesList : [],
+        } as EnterpriseUser;
+      }));
     },
     enabled: !!tenantId && canAccess,
   });
@@ -311,7 +328,11 @@ function UsersAdminPage() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <Badge variant="outline">{u.custom_role_name ?? u.role ?? "—"}</Badge>
+                        <div className="flex flex-wrap gap-1">
+                          {(u.roles_list && u.roles_list.length > 0 ? u.roles_list : [u.custom_role_name ?? u.role ?? "—"]).map((rName, idx) => (
+                            <Badge key={`${rName}-${idx}`} variant="outline">{rName}</Badge>
+                          ))}
+                        </div>
                       </TableCell>
                       <TableCell dir="ltr">{u.employee_no ?? "—"}</TableCell>
                       <TableCell>
@@ -458,53 +479,71 @@ function EditUserDialog(props: {
     new_password: "",
   });
 
+  const qc = useQueryClient();
   const save = useMutation({
     mutationFn: async () => {
-      await props.updateProfileFn({
-        data: {
-          user_id: user.id,
-          tenant_id: tenantId,
-          patch: {
-            full_name: form.full_name || undefined,
-            phone: form.phone || null,
-            employee_no: form.employee_no || null,
-            national_id: form.national_id || null,
-            job_title: form.job_title || null,
-            employment_date: form.employment_date || null,
-            department_id: form.department_id || null,
-            company_id: form.company_id || null,
-          },
-        },
-      });
-      if ((form.role && form.role !== user.role) || form.custom_role_id !== (user.custom_role_id ?? "")) {
-        await props.changeRoleFn({
+      const completed: string[] = [];
+      try {
+        await props.updateProfileFn({
           data: {
             user_id: user.id,
             tenant_id: tenantId,
-            role: form.role as any,
-            custom_role_id: form.custom_role_id || null,
-            branch_id: form.branch_id || null,
+            patch: {
+              full_name: form.full_name || undefined,
+              phone: form.phone || null,
+              employee_no: form.employee_no || null,
+              national_id: form.national_id || null,
+              job_title: form.job_title || null,
+              employment_date: form.employment_date || null,
+              department_id: form.department_id || null,
+              company_id: form.company_id || null,
+            },
           },
         });
-      }
-      if ((form.branch_id || null) !== (user.branch_id || null)) {
-        // Look up the current role row to transfer branch
-        const { data: roleRow } = await supabase
-          .from("user_roles")
-          .select("id")
-          .eq("tenant_id", tenantId)
-          .eq("user_id", user.id)
-          .maybeSingle();
-        if (roleRow) {
-          await props.transferBranchFn({
-            data: { user_role_id: roleRow.id, tenant_id: tenantId, branch_id: form.branch_id || null },
+        completed.push("الملف الشخصي");
+
+        const roleChanged =
+          canChangeRole &&
+          ((form.role && form.role !== user.role) || form.custom_role_id !== (user.custom_role_id ?? ""));
+        if (roleChanged) {
+          await props.changeRoleFn({
+            data: {
+              user_id: user.id,
+              tenant_id: tenantId,
+              role: form.role as any,
+              custom_role_id: form.custom_role_id || null,
+              branch_id: canChangeBranch ? (form.branch_id || null) : (user.branch_id || null),
+            },
           });
+          completed.push("الدور");
+        } else if (canChangeBranch && (form.branch_id || null) !== (user.branch_id || null)) {
+          const { data: roleRows, error: roleRowsError } = await supabase
+            .from("user_roles")
+            .select("id")
+            .eq("tenant_id", tenantId)
+            .eq("user_id", user.id);
+          if (roleRowsError) throw roleRowsError;
+          for (const row of roleRows ?? []) {
+            await props.transferBranchFn({
+              data: { user_role_id: row.id, tenant_id: tenantId, branch_id: form.branch_id || null },
+            });
+          }
+          completed.push("الفرع");
         }
-      }
-      if (form.new_password) {
-        await props.setPwdFn({
-          data: { user_id: user.id, new_password: form.new_password, tenant_id: tenantId },
-        });
+
+        if (canChangePassword && form.new_password) {
+          await props.setPwdFn({
+            data: { user_id: user.id, new_password: form.new_password, tenant_id: tenantId },
+          });
+          completed.push("كلمة المرور");
+        }
+      } catch (err) {
+        if (completed.length > 0) {
+          void qc.invalidateQueries({ queryKey: ["users-admin", tenantId] });
+          const msg = err instanceof Error ? err.message : "فشل التحديث";
+          throw new Error(`تم حفظ (${completed.join("، ")}) لكن تعذر إكمال الباقي: ${msg}`);
+        }
+        throw err;
       }
     },
     onSuccess: () => {
@@ -547,6 +586,7 @@ function EditUserDialog(props: {
             value={form.branch_id}
             onChange={(v) => setForm({ ...form, branch_id: v })}
             options={[{ id: "", name: "بدون فرع" }, ...branches]}
+            disabled={!canChangeBranch}
           />
           <SelectField
             label="الدور"
@@ -554,6 +594,7 @@ function EditUserDialog(props: {
             onChange={(v) => v.startsWith("custom:")
               ? setForm({ ...form, role: "waiter", custom_role_id: v.slice(7) })
               : setForm({ ...form, role: v, custom_role_id: "" })}
+            disabled={!canChangeRole}
             options={[
               { id: "owner", name: "owner" },
               { id: "manager", name: "manager" },

@@ -12,7 +12,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogT
 import { Plus, Loader2, Clock, Printer, LogIn, LogOut } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatLocalDateKey } from "@/lib/format";
+import { printHtmlDocumentWithFallback } from "@/lib/invoice-pdf";
+import { fetchAllQueryRows } from "@/lib/report-analytics";
+import type { Database } from "@/integrations/supabase/types";
 
 export const Route = createFileRoute("/_authenticated/hr/attendance")({
   component: AttendancePage,
@@ -78,25 +81,21 @@ function AttendancePage() {
   const canPrintAttendance = hasPermission("hr.attendance.print");
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(formatLocalDateKey());
 
   const rows = useQuery({
     queryKey: ["attendance", tenantId, date],
-    queryFn: async (): Promise<Row[]> => {
-      const { data, error } = await supabase.from("attendance").select("*").eq("tenant_id", tenantId!).eq("date", date).order("employee_id");
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
+    queryFn: async (): Promise<Row[]> => fetchAllQueryRows<Row>(
+      supabase.from("attendance").select("*").eq("tenant_id", tenantId!).eq("date", date).order("employee_id").order("id"),
+    ),
     enabled: !!tenantId,
   });
 
   const employees = useQuery({
     queryKey: ["employees-min", tenantId],
-    queryFn: async (): Promise<Employee[]> => {
-      const { data, error } = await supabase.from("employees").select("id, full_name").eq("tenant_id", tenantId!).eq("status", "active");
-      if (error) throw error;
-      return (data ?? []) as Employee[];
-    },
+    queryFn: async (): Promise<Employee[]> => fetchAllQueryRows<Employee>(
+      supabase.from("employees").select("id, full_name").eq("tenant_id", tenantId!).eq("status", "active").order("full_name").order("id"),
+    ),
     enabled: !!tenantId,
   });
 
@@ -138,10 +137,10 @@ function AttendancePage() {
     if (!canPrintAttendance) { toast.error("لا تملك صلاحية طباعة كشف الحضور."); return; }
     const list = rows.data ?? [];
     const body = list.map((r, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(empName(r.employee_id))}</td><td>${escapeHtml(statusLabels[r.status] ?? r.status)}</td><td>${escapeHtml(r.check_in ? new Date(r.check_in).toLocaleTimeString("ar-YE") : "—")}</td><td>${escapeHtml(r.check_out ? new Date(r.check_out).toLocaleTimeString("ar-YE") : "—")}</td><td>${Number(r.hours_worked).toFixed(2)}</td><td>${Number(r.late_minutes ?? 0)}</td><td>${Number(r.early_leave_minutes ?? 0)}</td><td>${Number(r.overtime_hours ?? 0).toFixed(2)}</td><td>${escapeHtml(r.notes ?? "")}</td></tr>`).join("");
-    const w = window.open("", "_blank", "width=1000,height=800");
-    if (!w) { toast.error("اسمح بفتح النوافذ المنبثقة للطباعة"); return; }
-    w.document.write(`<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف الحضور</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#172033}header{border-bottom:2px solid #222;padding-bottom:12px;margin-bottom:18px}h1{margin:0 0 6px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #bbb;padding:8px;text-align:right}th{background:#eee}.foot{margin-top:24px;text-align:center;color:#666;font-size:11px}</style></head><body><header><h1>${escapeHtml(tenant?.name ?? "النشاط التجاري")}</h1><b>كشف الحضور والانصراف</b><div>التاريخ: ${escapeHtml(date)}</div></header><table><thead><tr><th>#</th><th>الموظف</th><th>الحالة</th><th>الدخول</th><th>الخروج</th><th>الساعات</th><th>التأخير (د)</th><th>الانصراف المبكر (د)</th><th>إضافي (س)</th><th>ملاحظات</th></tr></thead><tbody>${body || '<tr><td colspan="10">لا توجد سجلات</td></tr>'}</tbody></table><div class="foot">تم إنشاء الكشف من نظام إدارة الأعمال</div><script>window.onload=()=>window.print()</script></body></html>`);
-    w.document.close();
+    const html = `<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>كشف الحضور</title><style>body{font-family:Arial,sans-serif;padding:24px;color:#172033}header{border-bottom:2px solid #222;padding-bottom:12px;margin-bottom:18px}h1{margin:0 0 6px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{border:1px solid #bbb;padding:8px;text-align:right}th{background:#eee}.foot{margin-top:24px;text-align:center;color:#666;font-size:11px}</style></head><body><header><h1>${escapeHtml(tenant?.name ?? "النشاط التجاري")}</h1><b>كشف الحضور والانصراف</b><div>التاريخ: ${escapeHtml(date)}</div></header><table><thead><tr><th>#</th><th>الموظف</th><th>الحالة</th><th>الدخول</th><th>الخروج</th><th>الساعات</th><th>التأخير (د)</th><th>الانصراف المبكر (د)</th><th>إضافي (س)</th><th>ملاحظات</th></tr></thead><tbody>${body || '<tr><td colspan="10">لا توجد سجلات</td></tr>'}</tbody></table><div class="foot">تم إنشاء الكشف من نظام إدارة الأعمال</div><script>window.onload=()=>window.print()</script></body></html>`;
+    if (!printHtmlDocumentWithFallback(html, "width=1000,height=800")) {
+      toast.error("تعذر فتح معاينة الطباعة.");
+    }
   };
 
   const create = useMutation({
@@ -159,14 +158,15 @@ function AttendancePage() {
         let endMinutes = h2 * 60 + m2;
         if (endMinutes < startMinutes) {
           endMinutes += 24 * 60;
-          checkOutDate = new Date(Date.parse(v.date + "T00:00:00Z") + 86400000).toISOString().slice(0, 10);
+          const [y, m, d] = v.date.split("-").map(Number);
+          checkOutDate = formatLocalDateKey(new Date(y, m - 1, d + 1));
         }
         hours = Math.max(0, (endMinutes - startMinutes) / 60);
       }
-      const payload: any = {
+      const payload: Database["public"]["Tables"]["attendance"]["Insert"] = {
         tenant_id: tenantId!, employee_id: v.employee_id, date: v.date, status: v.status,
-        check_in: v.check_in ? `${v.date}T${v.check_in}:00` : null,
-        check_out: v.check_out ? `${checkOutDate}T${v.check_out}:00` : null,
+        check_in: v.check_in ? new Date(`${v.date}T${v.check_in}:00`).toISOString() : null,
+        check_out: v.check_out ? new Date(`${checkOutDate}T${v.check_out}:00`).toISOString() : null,
         hours_worked: hours,
         is_late: v.status === "late" || v.late_minutes > 0,
         late_minutes: v.late_minutes,

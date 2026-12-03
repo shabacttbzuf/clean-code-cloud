@@ -330,24 +330,20 @@ function NewPurchaseDialog({
       let query = supabase.from("branches").select("id, name").eq("tenant_id", tenantId).eq("is_active", true);
       if (defaultBranchId) query = query.eq("id", defaultBranchId);
       else if (companyId) query = query.eq("company_id", companyId);
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data ?? []) as Array<{ id: string; name: string }>;
+      return fetchAllRows<{ id: string; name: string }>(query.order("name").order("id"));
     },
   });
   const suppliers = useQuery({
     queryKey: ["suppliers-min", tenantId, userId, purchaseMembership?.company_id ?? "tenant", purchaseMembership?.branch_id ?? "all", purchaseIsSuperOwner],
-    queryFn: async () => {
-      const { data } = await supabase.from("suppliers").select("id, name").eq("tenant_id", tenantId).eq("is_active", true);
-      return (data ?? []) as Array<{ id: string; name: string }>;
-    },
+    queryFn: async () => fetchAllRows<{ id: string; name: string }>(
+      supabase.from("suppliers").select("id, name").eq("tenant_id", tenantId).eq("is_active", true).order("name").order("id"),
+    ),
   });
   const products = useQuery({
     queryKey: ["products-purchase", tenantId, userId, purchaseMembership?.company_id ?? "tenant", purchaseMembership?.branch_id ?? "all", purchaseIsSuperOwner],
-    queryFn: async (): Promise<Product[]> => {
-      const { data } = await supabase.from("products").select("id, name, unit, cost_price").eq("tenant_id", tenantId).eq("is_active", true).order("name");
-      return (data ?? []).map((p) => ({ ...(p as { id: string; name: string; unit: string; cost_price: number }) }));
-    },
+    queryFn: async (): Promise<Product[]> => fetchAllRows<Product>(
+      supabase.from("products").select("id, name, unit, cost_price").eq("tenant_id", tenantId).eq("is_active", true).order("name").order("id"),
+    ),
   });
 
   useEffect(() => {
@@ -425,7 +421,7 @@ function NewPurchaseDialog({
           /could not find the function|function public\.create_purchase_with_items_idempotent.*does not exist/i.test(error.message ?? "")
         ));
 
-      let { error } = await supabase.rpc("create_purchase_with_items_idempotent", {
+      const { error } = await supabase.rpc("create_purchase_with_items_idempotent", {
         ...purchaseArgs,
         _idempotency_key: idempotencyKey,
       });

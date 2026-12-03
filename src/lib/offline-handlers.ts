@@ -40,7 +40,11 @@ registerOfflineHandler("kitchen_status", {
     const payload = parseKitchenPayload(operation);
     // The RPC derives the actor from auth.uid(), checks current kitchen.manage
     // permission and branch membership, and stores the idempotency result atomically.
-    const { error } = await (supabase.rpc as any)("set_kitchen_order_status_idempotent", {
+    const callRpc = supabase.rpc as unknown as (
+      fn: string,
+      args: Record<string, unknown>,
+    ) => Promise<{ error: { code?: string; message?: string } | null }>;
+    const { error } = await callRpc("set_kitchen_order_status_idempotent", {
       _expected_actor_id: operation.scope.userId,
       _expected_tenant_id: operation.scope.tenantId,
       _expected_branch_id: operation.scope.branchId,

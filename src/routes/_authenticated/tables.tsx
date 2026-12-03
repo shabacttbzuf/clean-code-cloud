@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Plus, Pencil, Trash2, RefreshCw, Armchair, LockOpen } from "lucide-react";
 import { toast } from "sonner";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/tables")({ component: TablesPage });
 
@@ -27,6 +28,7 @@ function TablesPage() {
   const { tenantId, membership, isSuperOwner, hasPermission } = useActiveTenant();
   const canManage = hasPermission("tables.manage") || isSuperOwner;
   const qc = useQueryClient();
+  const { confirm, dialog } = useConfirmDialog();
   const [branchId, setBranchId] = useState(membership?.branch_id ?? "");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<RestaurantTable | null>(null);
@@ -149,7 +151,16 @@ function TablesPage() {
                 {canManage && <div className="flex gap-2 border-t pt-2">
                   {occupied ? <Button size="sm" variant="outline" className="flex-1" disabled={release.isPending} onClick={() => release.mutate(table.id)}><LockOpen className="ml-1 h-3 w-3" />إخلاء الطاولة</Button> :
                     <Button size="sm" variant="outline" className="flex-1" onClick={() => { setEditing(table); setName(table.name); setCapacity(String(table.capacity)); setSection(table.section_name ?? ""); setStatus(table.status); setDialogOpen(true); }}><Pencil className="ml-1 h-3 w-3" />تعديل</Button>}
-                  <Button size="sm" variant="ghost" className="text-destructive" disabled={occupied || remove.isPending} onClick={() => { if (confirm("هل تريد حذف هذه الطاولة؟")) remove.mutate(table.id); }}><Trash2 className="h-4 w-4" /></Button>
+                  <Button size="sm" variant="ghost" className="text-destructive" disabled={occupied || remove.isPending} onClick={async () => {
+                    if (await confirm({
+                      title: "حذف الطاولة",
+                      description: `هل تريد حذف الطاولة "${table.name}"؟`,
+                      confirmLabel: "حذف",
+                      destructive: true,
+                    })) {
+                      remove.mutate(table.id);
+                    }
+                  }}><Trash2 className="h-4 w-4" /></Button>
                 </div>}
               </CardContent>
             </Card>;
@@ -169,6 +180,7 @@ function TablesPage() {
           <DialogFooter><Button onClick={() => save.mutate()} disabled={save.isPending || !name.trim()}>{save.isPending && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}حفظ</Button></DialogFooter>
         </DialogContent>
       </Dialog>
+      {dialog}
     </div>
   );
 }

@@ -13,7 +13,9 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Plus, Trash2, Loader2, Gift, MinusCircle } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
-import { formatMoney, formatDate } from "@/lib/format";
+import { formatMoney, formatDate, formatLocalDateKey } from "@/lib/format";
+import { fetchAllQueryRows } from "@/lib/report-analytics";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/hr/compensation")({
   component: CompensationPage,
@@ -27,35 +29,30 @@ function CompensationPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState<"bonuses" | "deductions">("bonuses");
   const [open, setOpen] = useState(false);
+  const { confirm, dialog } = useConfirmDialog();
   const canCreateCompensation = isSuperOwner || hasPermission("hr.compensation.create") || hasPermission("hr.compensation.manage");
   const canDeleteCompensation = isSuperOwner || hasPermission("hr.compensation.delete") || hasPermission("hr.compensation.manage");
 
   const employees = useQuery({
     queryKey: ["employees-min", tenantId],
-    queryFn: async (): Promise<Employee[]> => {
-      const { data, error } = await supabase.from("employees").select("id, full_name").eq("tenant_id", tenantId!).eq("status", "active");
-      if (error) throw error;
-      return (data ?? []) as Employee[];
-    },
+    queryFn: async (): Promise<Employee[]> => fetchAllQueryRows<Employee>(
+      supabase.from("employees").select("id, full_name").eq("tenant_id", tenantId!).eq("status", "active").order("full_name").order("id"),
+    ),
     enabled: !!tenantId,
   });
 
   const bonuses = useQuery({
     queryKey: ["bonuses", tenantId],
-    queryFn: async (): Promise<Row[]> => {
-      const { data, error } = await supabase.from("bonuses").select("*").eq("tenant_id", tenantId!).order("applied_date", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
+    queryFn: async (): Promise<Row[]> => fetchAllQueryRows<Row>(
+      supabase.from("bonuses").select("*").eq("tenant_id", tenantId!).order("applied_date", { ascending: false }).order("id", { ascending: false }),
+    ),
     enabled: !!tenantId,
   });
   const deductions = useQuery({
     queryKey: ["deductions", tenantId],
-    queryFn: async (): Promise<Row[]> => {
-      const { data, error } = await supabase.from("deductions").select("*").eq("tenant_id", tenantId!).order("applied_date", { ascending: false });
-      if (error) throw error;
-      return (data ?? []) as Row[];
-    },
+    queryFn: async (): Promise<Row[]> => fetchAllQueryRows<Row>(
+      supabase.from("deductions").select("*").eq("tenant_id", tenantId!).order("applied_date", { ascending: false }).order("id", { ascending: false }),
+    ),
     enabled: !!tenantId,
   });
 
@@ -66,13 +63,27 @@ function CompensationPage() {
   const create = useMutation({
     mutationFn: async (v: { employee_id: string; amount: number; reason: string; type: string; date: string }) => {
       if (!canCreateCompensation) throw new Error("لا تملك صلاحية إضافة المستحقات والاستقطاعات.");
-      const payload: any = {
-        tenant_id: tenantId!, employee_id: v.employee_id, amount: v.amount,
-        reason: v.reason || null, applied_date: v.date,
-        [tab === "bonuses" ? "bonus_type" : "deduction_type"]: v.type,
-      };
-      const { error } = await supabase.from(table).insert(payload);
-      if (error) throw error;
+      if (tab === "bonuses") {
+        const { error } = await supabase.from("bonuses").insert({
+          tenant_id: tenantId!,
+          employee_id: v.employee_id,
+          amount: v.amount,
+          reason: v.reason || null,
+          applied_date: v.date,
+          bonus_type: v.type,
+        });
+        if (error) throw error;
+      } else {
+        const { error } = await supabase.from("deductions").insert({
+          tenant_id: tenantId!,
+          employee_id: v.employee_id,
+          amount: v.amount,
+          reason: v.reason || null,
+          applied_date: v.date,
+          deduction_type: v.type,
+        });
+        if (error) throw error;
+      }
     },
     onSuccess: () => { qc.invalidateQueries({ queryKey: [table, tenantId] }); toast.success("تم"); setOpen(false); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل"),
@@ -99,7 +110,7 @@ function CompensationPage() {
         )}
       />
 
-      <Tabs value={tab} onValueChange={(v) => setTab(v as any)}>
+      <Tabs value={tab} onValueChange={(v) => setTab(v === "deductions" ? "deductions" : "bonuses")}>
         <TabsList>
           <TabsTrigger value="bonuses"><Gift className="ml-2 h-4 w-4" />مكافآت</TabsTrigger>
           <TabsTrigger value="deductions"><MinusCircle className="ml-2 h-4 w-4" />حسميات</TabsTrigger>
@@ -128,7 +139,7 @@ function CompensationPage() {
                       <td className={`p-3 num font-semibold ${tab === "bonuses" ? "text-success" : "text-destructive"}`}>
                         {tab === "bonuses" ? "+" : "-"}{formatMoney(r.amount)} {tenant?.currency}
                       </td>
-                      <td className="p-3 text-xs text-muted-foreground">{(r as any)[tab === "bonuses" ? "bonus_type" : "deduction_type"]}</td>
+                      <td className="p-3 text-xs text-muted-foreground">{tab === "bonuses" ? r.bonus_type : r.deduction_type}</td>
                       <td className="p-3 text-xs text-muted-foreground">{r.reason ?? "—"}</td>
                       <td className="p-3 text-xs">{formatDate(r.applied_date)}</td>
                       <td className="p-3">
@@ -138,7 +149,16 @@ function CompensationPage() {
                       </td>
                       <td className="p-3">
                         {canDeleteCompensation && !r.payroll_item_id && (
-                          <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={() => { if (confirm("حذف؟")) del.mutate(r.id); }}>
+                          <Button size="icon" variant="ghost" className="h-7 w-7 text-destructive" onClick={async () => {
+                            if (await confirm({
+                              title: tab === "bonuses" ? "حذف المكافأة" : "حذف الحسم",
+                              description: `هل تريد حذف هذا السجل للموظف "${empName(r.employee_id)}"؟`,
+                              confirmLabel: "حذف",
+                              destructive: true,
+                            })) {
+                              del.mutate(r.id);
+                            }
+                          }}>
                             <Trash2 className="h-3 w-3" />
                           </Button>
                         )}
@@ -151,6 +171,7 @@ function CompensationPage() {
           )}
         </TabsContent>
       </Tabs>
+      {dialog}
     </div>
   );
 }
@@ -164,7 +185,7 @@ function CompDialog({ kind, employees, onSubmit, pending }: {
   const [amount, setAmount] = useState("0");
   const [reason, setReason] = useState("");
   const [type, setType] = useState(kind === "bonuses" ? "performance" : "absence");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(formatLocalDateKey());
   const bonusTypes = [["performance", "أداء"], ["eid", "عيد"], ["annual", "سنوية"], ["overtime", "إضافي"], ["other", "أخرى"]];
   const dedTypes = [["absence", "غياب"], ["late", "تأخير"], ["advance", "سلفة"], ["insurance", "تأمين"], ["loan", "قرض"], ["other", "أخرى"]];
   const opts = kind === "bonuses" ? bonusTypes : dedTypes;

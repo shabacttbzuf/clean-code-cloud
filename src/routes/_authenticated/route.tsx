@@ -27,6 +27,8 @@ import { useNotificationSync } from "@/hooks/use-notification-sync";
 import { resolveAvatarUrl } from "@/lib/storage";
 import { OFFLINE_AUTH_CACHE_MAX_AGE_MS, withOfflineFallback } from "@/lib/offline-reference-cache";
 import { OfflineSyncCenter } from "@/components/offline-sync-center";
+import { useServerFn } from "@tanstack/react-start";
+import { getAccountStatus } from "@/lib/enterprise.functions";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -48,19 +50,27 @@ export const Route = createFileRoute("/_authenticated")({
 function AuthLayout() {
   const { user, loading } = useAuthSession();
   const { data: memberships, isLoading: loadingMemberships } = useMemberships(user?.id);
+  const { isSuperOwner, loading: loadingSuperOwner } = useSuperOwner();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (loading || loadingMemberships) return;
+    if (loading || loadingMemberships || loadingSuperOwner) return;
+    if (isSuperOwner) {
+      if (memberships !== undefined && memberships.length === 0 && pathname === "/dashboard") {
+        navigate({ to: "/owner-center", replace: true });
+      }
+      return;
+    }
     if (user && memberships !== undefined && memberships.length === 0) {
       // No tenant yet — send to onboarding (unless already there)
       if (typeof window !== "undefined" && !window.location.pathname.startsWith("/onboarding")) {
         navigate({ to: "/onboarding" });
       }
     }
-  }, [user, memberships, loading, loadingMemberships, navigate]);
+  }, [user, memberships, isSuperOwner, loading, loadingMemberships, loadingSuperOwner, pathname, navigate]);
 
-  if (loading || loadingMemberships) {
+  if (loading || loadingMemberships || loadingSuperOwner) {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-primary" />
@@ -68,8 +78,8 @@ function AuthLayout() {
     );
   }
 
-  // If no memberships, still render Outlet (onboarding page handles this)
-  if (!memberships || memberships.length === 0) {
+  // If no memberships and not Super Owner (or explicitly on onboarding), render Outlet directly
+  if ((!memberships || memberships.length === 0) && (!isSuperOwner || pathname.startsWith("/onboarding"))) {
     return <Outlet />;
   }
 
@@ -78,6 +88,25 @@ function AuthLayout() {
 
 function AuthShell() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const normalizedPath = normalizeRoutePath(pathname);
+  const { user } = useAuthSession();
+  const navigate = useNavigate();
+  const getAccountStatusFn = useServerFn(getAccountStatus);
+  const accountStatusQ = useQuery({
+    queryKey: ["account-status", user?.id],
+    queryFn: () => getAccountStatusFn(),
+    enabled: !!user?.id,
+    staleTime: 30_000,
+  });
+  const mustResetPassword = !!(accountStatusQ.data?.must_change_password || accountStatusQ.data?.status === "password_expired");
+
+  useEffect(() => {
+    if (!mustResetPassword) return;
+    if (normalizedPath !== "/profile") {
+      toast.warning("يجب تغيير كلمة المرور قبل متابعة استخدام النظام.");
+      navigate({ to: "/profile", replace: true });
+    }
+  }, [mustResetPassword, normalizedPath, navigate]);
 
   return (
     <div className="workspace-surface flex min-h-screen w-full flex-col">
@@ -111,7 +140,7 @@ const ROUTE_PERMISSION_RULES: Array<{ prefix: string; permission: string }> = [
   { prefix: "/suppliers", permission: "suppliers.view" },
   { prefix: "/purchases", permission: "purchases.view" },
   { prefix: "/expenses", permission: "expenses.view" },
-  { prefix: "/expense-categories", permission: "expense_categories.manage" },
+  { prefix: "/expense-categories", permission: "expense_categories.view" },
   { prefix: "/hr/employees", permission: "hr.employees.view" },
   { prefix: "/hr/attendance", permission: "hr.attendance.view" },
   { prefix: "/hr/leaves", permission: "hr.leaves.view" },

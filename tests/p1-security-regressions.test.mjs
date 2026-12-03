@@ -6,7 +6,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 
 test("POS campaign analytics awaits the RPC and never chains catch on the builder", () => {
   const source = read("../src/routes/_authenticated/pos.tsx");
-  assert.match(source, /async function recordCampaignEvent[\s\S]*?await rpc\(/);
+  assert.match(source, /async function recordCampaignEvent[\s\S]*?await (?:supabase\.)?rpc\(/);
   assert.match(source, /recordCampaignEvent\(promo\.id, "impression"\)/);
   assert.match(source, /recordCampaignEvent\(promo\.id, "click"\)/);
   assert.doesNotMatch(source, /record_marketing_campaign_event[\s\S]{0,240}\.catch\(/);

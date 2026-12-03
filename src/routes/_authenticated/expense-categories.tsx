@@ -12,6 +12,7 @@ import { Plus, Edit, Trash2, Loader2, Layers } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { PageHeader } from "@/components/page-header";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/expense-categories")({
   component: Page,
@@ -25,6 +26,7 @@ function Page() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Cat | null>(null);
+  const { confirm, dialog } = useConfirmDialog();
   const canCreateCategory = isSuperOwner || hasPermission("expense_categories.create") || hasPermission("expense_categories.manage");
   const canEditCategory = isSuperOwner || hasPermission("expense_categories.edit") || hasPermission("expense_categories.manage");
   const canDeleteCategory = isSuperOwner || hasPermission("expense_categories.delete") || hasPermission("expense_categories.manage");
@@ -79,13 +81,23 @@ function Page() {
               {(canEditCategory || canDeleteCategory) && (
                 <div className="flex gap-1">
                   {canEditCategory && <Button size="icon" variant="ghost" onClick={() => { setEditing(c); setOpen(true); }}><Edit className="h-3 w-3" /></Button>}
-                  {canDeleteCategory && <Button size="icon" variant="ghost" className="text-destructive" onClick={() => { if (confirm(`حذف "${c.name}"؟`)) del.mutate(c.id); }}><Trash2 className="h-3 w-3" /></Button>}
+                  {canDeleteCategory && <Button size="icon" variant="ghost" className="text-destructive" onClick={async () => {
+                    if (await confirm({
+                      title: "حذف تصنيف المصروفات",
+                      description: `هل تريد حذف التصنيف "${c.name}"؟`,
+                      confirmLabel: "حذف",
+                      destructive: true,
+                    })) {
+                      del.mutate(c.id);
+                    }
+                  }}><Trash2 className="h-3 w-3" /></Button>}
                 </div>
               )}
             </CardContent></Card>
           ))}
         </div>
       )}
+      {dialog}
     </div>
   );
 }

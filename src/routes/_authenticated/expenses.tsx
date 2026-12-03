@@ -13,7 +13,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogT
 import { Loader2, Plus, DollarSign } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/page-header";
-import { formatMoney, formatDate } from "@/lib/format";
+import { formatMoney, formatDate, formatLocalDateKey } from "@/lib/format";
+import { fetchAllQueryRows } from "@/lib/report-analytics";
 import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotency.mjs";
 
 export const Route = createFileRoute("/_authenticated/expenses")({ component: Page });
@@ -28,7 +29,9 @@ function Page() {
 
   const cats = useQuery({
     queryKey: ["expense-categories-min", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all"],
-    queryFn: async () => { const { data } = await supabase.from("expense_categories").select("id, name, icon").eq("tenant_id", tenantId!); return (data ?? []) as Array<{ id: string; name: string; icon: string | null }>; },
+    queryFn: async () => fetchAllQueryRows<{ id: string; name: string; icon: string | null }>(
+      supabase.from("expense_categories").select("id, name, icon").eq("tenant_id", tenantId!).order("id"),
+    ),
     enabled: !!tenantId,
   });
   const branches = useQuery({
@@ -37,19 +40,20 @@ function Page() {
       let query = supabase.from("branches").select("id, name").eq("tenant_id", tenantId!);
       if (!isSuperOwner && membership?.branch_id) query = query.eq("id", membership.branch_id);
       else if (!isSuperOwner && membership?.company_id) query = query.eq("company_id", membership.company_id);
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data ?? []) as Array<{ id: string; name: string }>;
+      return fetchAllQueryRows<{ id: string; name: string }>(query.order("id"));
     },
     enabled: !!tenantId,
   });
   const q = useQuery({
     queryKey: ["expenses", tenantId, userId, membership?.company_id ?? "tenant", membership?.branch_id ?? "all"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("expenses").select("id, amount, description, paid_at, category_id, branch_id").eq("tenant_id", tenantId!).order("paid_at", { ascending: false }).limit(200);
-      if (error) throw error;
-      return (data ?? []) as Expense[];
-    },
+    queryFn: async () => fetchAllQueryRows<Expense>(
+      supabase
+        .from("expenses")
+        .select("id, amount, description, paid_at, category_id, branch_id")
+        .eq("tenant_id", tenantId!)
+        .order("paid_at", { ascending: false })
+        .order("id", { ascending: false }),
+    ),
     enabled: !!tenantId,
   });
 
@@ -61,8 +65,7 @@ function Page() {
   const [categoryId, setCategoryId] = useState<string>("none");
   const [branchId, setBranchId] = useState<string>("none");
   const [description, setDescription] = useState("");
-  const today = new Date();
-  const defaultPaidAt = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
+  const defaultPaidAt = formatLocalDateKey();
   const [paidAt, setPaidAt] = useState(defaultPaidAt);
 
   useEffect(() => {

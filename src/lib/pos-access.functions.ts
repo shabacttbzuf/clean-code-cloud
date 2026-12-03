@@ -1,6 +1,8 @@
 import { createServerFn } from "@tanstack/react-start";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
+import type { Database } from "@/integrations/supabase/types";
 
 const tenantInput = z.object({ tenant_id: z.string().uuid() });
 const passcodeInput = z.object({
@@ -8,7 +10,7 @@ const passcodeInput = z.object({
   passcode: z.string().min(1, "أدخل كلمة المرور").max(128),
 });
 
-async function assertOwnTenantAccess(supabase: any, userId: string, tenantId: string) {
+async function assertOwnTenantAccess(supabase: SupabaseClient<Database>, userId: string, tenantId: string) {
   const { data: isSuperOwner, error: ownerError } = await supabase.rpc("is_super_owner", { _user_id: userId });
   if (ownerError) throw new Error(ownerError.message);
   if (isSuperOwner === true) return;

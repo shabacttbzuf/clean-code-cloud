@@ -9,7 +9,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
 import { Loader2, TrendingUp, TrendingDown, Receipt, Wallet, Package, Crown, Building2, Users as UsersIcon, Bell, Wifi, WifiOff, CircleHelp, ClipboardList, ChefHat } from "lucide-react";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatLocalDateKey, startOfLocalDayISO, startOfLocalMonthISO, startOfLocalMonthKey } from "@/lib/format";
+import { sanitizeSafeHttpUrl } from "@/lib/safe-url";
 import { summarizeDashboardFinancialRows } from "@/lib/dashboard-metrics.mjs";
 import { DeferredDashboardCharts } from "@/components/deferred-dashboard-charts";
 import { AdPlacement } from "@/components/ads/ad-placement";
@@ -57,21 +58,7 @@ function safeHeroImageUrl(value: string): string | null {
 }
 
 function localDayKey(date: Date) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-}
-
-function safeCampaignTarget(value: string | null): string | null {
-  if (!value) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.toString() : null;
-  } catch {
-    return null;
-  }
+  return formatLocalDateKey(date);
 }
 
 async function fetchAllRows<T>(query: any, pageSize = 500): Promise<T[]> {
@@ -294,38 +281,50 @@ function Dashboard() {
         supabase.from("profiles").select("id").eq("id", user.id).maybeSingle(),
         supabase.rpc("get_my_permissions", { _tenant_id: tenantId }),
       ]);
+      const safeErr = (err: { message?: string } | null | undefined, fallback: string) =>
+        isSuperOwner && err?.message ? err.message : fallback;
       const checks = [
         {
           key: "authentication",
           label: "خدمة المصادقة وتحقق الجلسة",
           status: authResult.error || authResult.data.user?.id !== user.id ? "failed" : "ok",
-          detail: authResult.error?.message ?? (authResult.data.user?.id === user.id
-            ? "تم التحقق من جلسة المستخدم عبر خدمة المصادقة."
-            : "جلسة المصادقة لا تطابق المستخدم النشط."),
+          detail: authResult.error
+            ? safeErr(authResult.error, "تعذر التحقق من جلسة المصادقة حالياً.")
+            : (authResult.data.user?.id === user.id
+              ? "تم التحقق من جلسة المستخدم عبر خدمة المصادقة."
+              : "جلسة المصادقة لا تطابق المستخدم النشط."),
         },
         {
           key: "database",
           label: "اتصال قاعدة البيانات",
           status: tenantResult.error || !tenantResult.data ? "failed" : "ok",
-          detail: tenantResult.error?.message ?? (tenantResult.data ? "تم الوصول إلى سجل الشركة." : "لم يتم العثور على الشركة النشطة."),
+          detail: tenantResult.error
+            ? safeErr(tenantResult.error, "تعذر الوصول إلى بيانات الشركة النشطة.")
+            : (tenantResult.data ? "تم الوصول إلى سجل الشركة." : "لم يتم العثور على الشركة النشطة."),
         },
         {
           key: "branch",
           label: "بيانات الفروع",
           status: branchesResult.error ? "failed" : (branchesResult.data?.length ? "ok" : "warning"),
-          detail: branchesResult.error?.message ?? (branchesResult.data?.length ? "تم التحقق من إمكانية قراءة بيانات الفروع." : "لم يتم العثور على فرع متاح ضمن نطاق الحساب."),
+          detail: branchesResult.error
+            ? safeErr(branchesResult.error, "تعذر قراءة بيانات الفروع ضمن نطاق الحساب.")
+            : (branchesResult.data?.length ? "تم التحقق من إمكانية قراءة بيانات الفروع." : "لم يتم العثور على فرع متاح ضمن نطاق الحساب."),
         },
         {
           key: "authorization",
           label: "خدمة الصلاحيات",
           status: permissionsResult.error ? "failed" : "ok",
-          detail: permissionsResult.error?.message ?? "تم تنفيذ فحص الصلاحيات بنجاح.",
+          detail: permissionsResult.error
+            ? safeErr(permissionsResult.error, "تعذر التحقق من صلاحيات الحساب.")
+            : "تم تنفيذ فحص الصلاحيات بنجاح.",
         },
         {
           key: "profile",
           label: "ملف المستخدم",
           status: profileResult.error ? "failed" : (profileResult.data ? "ok" : "warning"),
-          detail: profileResult.error?.message ?? (profileResult.data ? "ملف المستخدم قابل للقراءة." : "ملف المستخدم غير مكتمل أو غير متاح."),
+          detail: profileResult.error
+            ? safeErr(profileResult.error, "تعذر قراءة ملف المستخدم.")
+            : (profileResult.data ? "ملف المستخدم قابل للقراءة." : "ملف المستخدم غير مكتمل أو غير متاح."),
         },
       ];
       const overall = checks.some((check) => check.status === "failed")
@@ -360,22 +359,23 @@ function Dashboard() {
   const superStats = useQuery({
     queryKey: ["super-owner-stats"],
     queryFn: async () => {
-      const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
+      const startOfMonth = startOfLocalMonthISO();
+      const startOfMonthDate = startOfLocalMonthKey();
       const [tenants, branches, users, sales, refunds, expenses] = await Promise.all([
         supabase.from("tenants").select("id", { count: "exact", head: true }),
         supabase.from("branches").select("id", { count: "exact", head: true }),
         supabase.from("profiles").select("id", { count: "exact", head: true }),
-        supabase.from("sales").select("total").neq("status", "void").gte("created_at", startOfMonth),
-        supabase.from("sale_refunds").select("total").gte("created_at", startOfMonth),
-        supabase.from("expenses").select("amount").gte("paid_at", startOfMonth.slice(0, 10)),
+        fetchAllRows<{ total: number }>(supabase.from("sales").select("total").neq("status", "void").gte("created_at", startOfMonth).order("id")),
+        fetchAllRows<{ total: number }>(supabase.from("sale_refunds").select("total").gte("created_at", startOfMonth).order("id")),
+        fetchAllRows<{ amount: number }>(supabase.from("expenses").select("amount").gte("paid_at", startOfMonthDate).order("id")),
       ]);
-      for (const result of [tenants, branches, users, sales, refunds, expenses]) {
+      for (const result of [tenants, branches, users]) {
         if (result.error) throw result.error;
       }
-      const salesGross = (sales.data ?? []).reduce((s, r) => s + Number((r as { total: number }).total), 0);
-      const refundsTotal = (refunds.data ?? []).reduce((s, r) => s + Number((r as { total: number }).total), 0);
+      const salesGross = sales.reduce((s, r) => s + Number(r.total), 0);
+      const refundsTotal = refunds.reduce((s, r) => s + Number(r.total), 0);
       const salesTotal = salesGross - refundsTotal;
-      const expTotal = (expenses.data ?? []).reduce((s, r) => s + Number((r as { amount: number }).amount), 0);
+      const expTotal = expenses.reduce((s, r) => s + Number(r.amount), 0);
       return {
         tenantsCount: tenants.count ?? 0,
         branchesCount: branches.count ?? 0,
@@ -392,8 +392,9 @@ function Dashboard() {
     queryFn: async () => {
       if (!tenantId) return null;
       const now = new Date();
-      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-      const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
+      const startOfDay = startOfLocalDayISO(now);
+      const startOfMonth = startOfLocalMonthISO(now);
+      const startOfMonthDate = startOfLocalMonthKey(now);
       const last30 = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
       const last30ISO = last30.toISOString();
 
@@ -420,8 +421,8 @@ function Dashboard() {
       let refundsTodayQuery = supabase.from("sale_refunds").select("total").eq("tenant_id", tenantId).gte("created_at", startOfDay).order("id");
       let refundsMonthQuery = supabase.from("sale_refunds").select("id, total, subtotal, discount").eq("tenant_id", tenantId).gte("created_at", startOfMonth).order("id");
       let refundsTrendQuery = supabase.from("sale_refunds").select("total, created_at").eq("tenant_id", tenantId).gte("created_at", last30ISO).order("created_at").order("id");
-      let expensesMonthQuery = supabase.from("expenses").select("amount").eq("tenant_id", tenantId).gte("paid_at", startOfMonth.slice(0, 10)).order("id");
-      let expensesByCategoryQuery = supabase.from("expenses").select("amount, category_id").eq("tenant_id", tenantId).gte("paid_at", startOfMonth.slice(0, 10)).order("id");
+      let expensesMonthQuery = supabase.from("expenses").select("amount").eq("tenant_id", tenantId).gte("paid_at", startOfMonthDate).order("id");
+      let expensesByCategoryQuery = supabase.from("expenses").select("amount, category_id").eq("tenant_id", tenantId).gte("paid_at", startOfMonthDate).order("id");
       let lowStockQuery = supabase.from("inventory").select("quantity, product_id").eq("tenant_id", tenantId).order("product_id").order("branch_id");
       let sessionsQuery = supabase.from("cash_sessions").select("id").eq("tenant_id", tenantId).eq("status", "open").order("id");
       if (scopedBranchIds !== null) {
@@ -700,13 +701,13 @@ function Dashboard() {
       {activeCampaign && (
         <section aria-label="الإعلانات والعروض المنشورة" aria-roledescription="عرض شرائح" className="space-y-2">
           <div className="relative overflow-hidden rounded-2xl border bg-card shadow-sm">
-            {activeCampaign.image_url && <img src={activeCampaign.image_url} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />}
+            {sanitizeSafeHttpUrl(activeCampaign.image_url) && <img src={sanitizeSafeHttpUrl(activeCampaign.image_url)!} alt="" className="absolute inset-0 h-full w-full object-cover opacity-25" />}
             <div className="relative flex min-h-36 items-center bg-gradient-to-l from-background/95 via-background/85 to-background/45 p-4 sm:min-h-44 sm:p-6">
               <div className="max-w-3xl space-y-2">
                 <div className="text-xs font-semibold text-primary">إعلان / مساحة ترويجية</div>
                 <h2 className="text-lg font-extrabold sm:text-2xl">{activeCampaign.title}</h2>
                 {activeCampaign.description && <p className="text-sm text-muted-foreground sm:text-base">{activeCampaign.description}</p>}
-                {safeCampaignTarget(activeCampaign.target_url) && <a href={safeCampaignTarget(activeCampaign.target_url)!} target="_blank" rel="noopener noreferrer" onClick={() => void recordCampaignEvent(activeCampaign.id)} className="inline-flex min-h-9 items-center rounded-full bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90">عرض التفاصيل ←</a>}
+                {sanitizeSafeHttpUrl(activeCampaign.target_url) && <a href={sanitizeSafeHttpUrl(activeCampaign.target_url)!} target="_blank" rel="noopener noreferrer" onClick={() => void recordCampaignEvent(activeCampaign.id)} className="inline-flex min-h-9 items-center rounded-full bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90">عرض التفاصيل ←</a>}
               </div>
             </div>
           </div>

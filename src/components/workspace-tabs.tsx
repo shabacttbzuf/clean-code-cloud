@@ -125,7 +125,7 @@ const ROUTE_PERMISSIONS: Array<[string, string]> = [
   ["/job-titles", "job_titles.view"], ["/employment-types", "employment_types.view"],
   ["/notifications", "notifications.view"], ["/settings", "settings.view"], ["/ads", "ads.view"],
   ["/promotions", "promotions.view"], ["/audit-logs", "audit.view"], ["/login-history", "login_history.view"],
-  ["/expense-categories", "expense_categories.manage"],
+  ["/expense-categories", "expense_categories.view"],
 ];
 function requiredPermission(path: string): string | null {
   return ROUTE_PERMISSIONS
@@ -269,8 +269,11 @@ export function WorkspaceTabs() {
       }
     } catch { /* Session storage is optional. */ }
     try {
-      if (basePath === "/pos") sessionStorage.removeItem(`pos-workspace-v1:${pageScope}`);
-    } catch { /* Local storage is optional. */ }
+      if (basePath === "/pos") {
+        sessionStorage.removeItem(`pos-workspace-v1:${pageScope}`);
+        sessionStorage.removeItem(`pos-workspace-v1:${tenantId ?? "none"}:${user?.id ?? "none"}`);
+      }
+    } catch { /* Session storage is optional. */ }
     window.dispatchEvent(new CustomEvent("ras-workspace-form-discard", {
       detail: { path, scope: sessionScope },
     }));

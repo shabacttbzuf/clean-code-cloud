@@ -44,8 +44,11 @@ test("POS passphrase accepts any non-empty value up to 128 characters", () => {
   assert.doesNotMatch(profile, /posPasscode\.length < 8|minLength=\{8\}/);
 });
 
+const posStorage = readFileSync(new URL("../src/lib/pos-workspace-storage.ts", import.meta.url), "utf8");
+
 test("POS workspace restores cart and checkout state after navigating between workspace tabs", () => {
-  assert.match(pos, /pos-workspace-v1/);
+  assert.match(posStorage, /pos-workspace-v1/);
+  assert.match(pos, /posWorkspaceStorageKey/);
   assert.match(pos, /sessionStorage\.setItem\(key, JSON\.stringify\(snapshot\)\)/);
   assert.match(pos, /restoredWorkspace\.cart/);
   assert.match(pos, /restoredWorkspace\.selectedCustomerId/);

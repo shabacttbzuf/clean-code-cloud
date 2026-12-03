@@ -11,6 +11,8 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Gift, Loader2, Plus, Archive, Trash2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
+import { fetchAllQueryRows } from "@/lib/report-analytics";
+import { useConfirmDialog } from "@/hooks/use-confirm-dialog";
 
 export const Route = createFileRoute("/_authenticated/promotions")({ component: PromotionsPage });
 
@@ -34,6 +36,7 @@ const emptyForm = {
 function PromotionsPage() {
   const { tenantId, role, membership, isSuperOwner, hasPermission } = useActiveTenant();
   const qc = useQueryClient();
+  const { confirm, dialog } = useConfirmDialog();
   const isTenantOwner = role === "owner" && !membership?.company_id;
   const canViewOffers = isSuperOwner || isTenantOwner || hasPermission("promotions.view") || hasPermission("promotions.manage");
   const canCreateOffers = isSuperOwner || isTenantOwner || hasPermission("promotions.create") || hasPermission("promotions.manage");
@@ -61,12 +64,10 @@ function PromotionsPage() {
 
   const products = useQuery({
     queryKey: ["promotion-products", tenantId],
-    queryFn: async (): Promise<Product[]> => {
-      const { data, error } = await supabase.from("products").select("id,name,sale_price,is_active")
-        .eq("tenant_id", tenantId!).eq("is_active", true).order("name");
-      if (error) throw error;
-      return (data ?? []) as Product[];
-    },
+    queryFn: async (): Promise<Product[]> => fetchAllQueryRows<Product>(
+      supabase.from("products").select("id,name,sale_price,is_active")
+        .eq("tenant_id", tenantId!).eq("is_active", true).order("name").order("id"),
+    ),
     enabled: !!tenantId && (canCreateOffers || canEditOffers),
   });
   const branches = useQuery({
@@ -75,9 +76,7 @@ function PromotionsPage() {
       let query = supabase.from("branches").select("id,name").eq("tenant_id", tenantId!).eq("is_active", true);
       if (membership?.company_id) query = query.eq("company_id", membership.company_id);
       if (membership?.branch_id && !isTenantOwner && !isSuperOwner) query = query.eq("id", membership.branch_id);
-      const { data, error } = await query.order("name");
-      if (error) throw error;
-      return (data ?? []) as Branch[];
+      return fetchAllQueryRows<Branch>(query.order("name").order("id"));
     },
     enabled: !!tenantId && (canCreateOffers || canEditOffers),
   });
@@ -85,12 +84,10 @@ function PromotionsPage() {
     queryKey: ["promotional-offers", tenantId, membership?.company_id, membership?.branch_id],
     queryFn: async (): Promise<Offer[]> => {
       let query = supabase.from("promotional_offers").select("*")
-        .eq("tenant_id", tenantId!).order("created_at", { ascending: false });
+        .eq("tenant_id", tenantId!).order("created_at", { ascending: false }).order("id", { ascending: false });
       if (membership?.company_id) query = query.eq("company_id", membership.company_id);
       if (membership?.branch_id && !membership?.company_id && !isTenantOwner && !isSuperOwner) query = query.eq("branch_id", membership.branch_id);
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data ?? []) as Offer[];
+      return fetchAllQueryRows<Offer>(query);
     },
     enabled: !!tenantId && canViewOffers,
   });
@@ -101,9 +98,7 @@ function PromotionsPage() {
         .select("promotion_id,discount_amount,created_at").eq("tenant_id", tenantId!);
       if (membership?.company_id) query = query.eq("company_id", membership.company_id);
       if (membership?.branch_id && !membership?.company_id && !isTenantOwner && !isSuperOwner) query = query.eq("branch_id", membership.branch_id);
-      const { data, error } = await query;
-      if (error) throw error;
-      return (data ?? []) as Array<{promotion_id:string;discount_amount:number;created_at:string}>;
+      return fetchAllQueryRows<{promotion_id:string;discount_amount:number;created_at:string}>(query.order("id"));
     },
     enabled: !!tenantId && canViewAnalytics,
   });
@@ -263,11 +258,12 @@ function PromotionsPage() {
             <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2 font-semibold">{offer.name}<Badge variant={offer.status==="active"?"default":"secondary"}>{statusLabel(offer.status)}</Badge></div><div className="text-xs text-muted-foreground">{offerLabel(offer)} · استخدم {stat.count} مرة · إجمالي الخصم {stat.discount.toFixed(2)}{offer.usage_limit? ` · الحد ${offer.usage_limit}`:""}</div></div>
             {canEditOffers && <Button size="sm" variant="ghost" onClick={()=>editOffer(offer)}>تعديل</Button>}
             <Button size="sm" variant="outline" disabled={!canApproveOffers || updateStatus.isPending} onClick={()=>updateStatus.mutate({id:offer.id,status:offer.status==="active"?"paused":offer.status==="archived"?"draft":"active"})}>{offer.status==="active"?"إيقاف":offer.status==="archived"?"استعادة كمسودة":"تفعيل"}</Button>
-            {offer.status!=="archived" && canApproveOffers && <Button size="sm" variant="ghost" onClick={()=>{if(confirm("أرشفة هذا العرض؟")) updateStatus.mutate({id:offer.id,status:"archived"});}}><Archive className="ml-1 h-4 w-4" />أرشفة</Button>}
-            <Button size="icon" variant="ghost" aria-label={"حذف "+offer.name} disabled={!canDelete || remove.isPending} onClick={()=>{if(canDelete && confirm("حذف هذا العرض نهائياً؟")) remove.mutate(offer.id);}}>{canDelete?<Trash2 className="h-4 w-4 text-destructive" />:<RotateCcw className="h-4 w-4 text-muted-foreground" />}</Button>
+            {offer.status!=="archived" && canApproveOffers && <Button size="sm" variant="ghost" onClick={async ()=>{if(await confirm({title:"أرشفة العرض",description:`هل تريد أرشفة العرض "${offer.name}"؟`,confirmLabel:"أرشفة"})) updateStatus.mutate({id:offer.id,status:"archived"});}}><Archive className="ml-1 h-4 w-4" />أرشفة</Button>}
+            <Button size="icon" variant="ghost" aria-label={"حذف "+offer.name} disabled={!canDelete || remove.isPending} onClick={async ()=>{if(canDelete && await confirm({title:"حذف العرض",description:`هل تريد حذف العرض "${offer.name}" نهائياً؟`,confirmLabel:"حذف",destructive:true})) remove.mutate(offer.id);}}>{canDelete?<Trash2 className="h-4 w-4 text-destructive" />:<RotateCcw className="h-4 w-4 text-muted-foreground" />}</Button>
           </div>;
         }) : <p className="text-sm text-muted-foreground">لا توجد عروض ترويجية بعد.</p>}
       </CardContent>
     </Card>
+    {dialog}
   </div>;
 }
