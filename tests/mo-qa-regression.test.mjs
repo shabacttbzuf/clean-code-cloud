@@ -100,7 +100,7 @@ test("role access and role-data failures have visible retry paths", () => {
 test("company detail route is registered and list actions open the selected company", () => {
   assert.match(routeTree, /companies\.\$companyId/);
   assert.match(companyDetails, /createFileRoute\("\/_authenticated\/companies\/\$companyId"\)/);
-  assert.match(companies, /<Link to="\/companies\/\$companyId" params=\{\{ companyId: c\.id \}\}/);
+  assert.match(companies, /<Link to="\/companies\/\$companyId" params=\{\(\) => \(\{ companyId: c\.id \}\)\}/);
   assert.match(companies, /عرض التفاصيل<\/Link>/);
 });
 
