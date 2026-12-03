@@ -10,7 +10,6 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
       new Headers(init.headers).forEach((value, key) => headers.set(key, value));
     }
 
-    // Supabase publishable keys are API keys, not user access-token JWTs.
     if (
       (supabaseKey.startsWith("sb_publishable_") || supabaseKey.startsWith("sb_secret_")) &&
       headers.get("Authorization") === `Bearer ${supabaseKey}`
@@ -22,8 +21,11 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
   };
 }
 
-function createMockQueryBuilder() {
-  const result = { data: null, error: null, count: 0 };
+function createExplicitErrorQueryBuilder() {
+  const notConfiguredError = new Error(
+    "Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.",
+  );
+  const result = { data: null, error: notConfiguredError, count: 0 };
   const promise = Promise.resolve(result);
   const proxy: unknown = new Proxy(promise, {
     get(target, prop) {
@@ -32,7 +34,7 @@ function createMockQueryBuilder() {
           (target[prop as keyof Promise<typeof result>] as (...a: unknown[]) => unknown)(...args);
       }
       if (prop === "single" || prop === "maybeSingle") {
-        return () => Promise.resolve({ data: null, error: null });
+        return () => Promise.resolve({ data: null, error: notConfiguredError });
       }
       return () => proxy;
     },
@@ -40,11 +42,10 @@ function createMockQueryBuilder() {
   return proxy;
 }
 
-function createMockSupabaseClient(): ReturnType<typeof createClient<Database>> {
-  const notConfiguredError = () =>
-    new Error(
-      "Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.",
-    );
+function createUnconfiguredSupabaseClient(): ReturnType<typeof createClient<Database>> {
+  const notConfiguredError = new Error(
+    "Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY.",
+  );
 
   const mockChannel = {
     on: () => mockChannel,
@@ -52,39 +53,39 @@ function createMockSupabaseClient(): ReturnType<typeof createClient<Database>> {
     unsubscribe: () => Promise.resolve("ok"),
   };
 
-  const mockClient = {
+  const unconfiguredClient = {
     auth: {
-      getSession: async () => ({ data: { session: null }, error: null }),
-      getUser: async () => ({ data: { user: null }, error: null }),
+      getSession: async () => ({ data: { session: null }, error: notConfiguredError }),
+      getUser: async () => ({ data: { user: null }, error: notConfiguredError }),
       onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => {} } } }),
       signInWithPassword: async () => ({
         data: { user: null, session: null },
-        error: notConfiguredError(),
+        error: notConfiguredError,
       }),
       signUp: async () => ({
         data: { user: null, session: null },
-        error: notConfiguredError(),
+        error: notConfiguredError,
       }),
       signOut: async () => ({ error: null }),
     },
-    from: () => createMockQueryBuilder(),
-    rpc: async () => ({ data: null, error: notConfiguredError() }),
+    from: () => createExplicitErrorQueryBuilder(),
+    rpc: async () => ({ data: null, error: notConfiguredError }),
     functions: {
-      invoke: async () => ({ data: null, error: notConfiguredError() }),
+      invoke: async () => ({ data: null, error: notConfiguredError }),
     },
     channel: () => mockChannel,
     removeChannel: async () => "ok",
     storage: {
       from: () => ({
-        upload: async () => ({ data: null, error: notConfiguredError() }),
-        remove: async () => ({ data: null, error: notConfiguredError() }),
-        createSignedUrl: async () => ({ data: null, error: notConfiguredError() }),
+        upload: async () => ({ data: null, error: notConfiguredError }),
+        remove: async () => ({ data: null, error: notConfiguredError }),
+        createSignedUrl: async () => ({ data: null, error: notConfiguredError }),
         getPublicUrl: (path: string) => ({ data: { publicUrl: path } }),
       }),
     },
   };
 
-  return mockClient as unknown as ReturnType<typeof createClient<Database>>;
+  return unconfiguredClient as unknown as ReturnType<typeof createClient<Database>>;
 }
 
 function createSupabaseClient() {
@@ -92,10 +93,13 @@ function createSupabaseClient() {
   const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_PUBLISHABLE_KEY;
 
   if (!url || !key) {
-    console.warn(
-      "[AI Studio] Supabase configuration is missing — using offline stub client. Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY in .env to connect.",
-    );
-    return createMockSupabaseClient();
+    const isTestMode = typeof process !== "undefined" && process.env.NODE_ENV === "test";
+    if (!isTestMode) {
+      console.error(
+        "[Supabase] Critical: VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY are missing. Database operations will fail with explicit configuration errors.",
+      );
+    }
+    return createUnconfiguredSupabaseClient();
   }
 
   return createClient<Database>(url, key, {

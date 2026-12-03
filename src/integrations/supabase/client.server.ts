@@ -19,7 +19,6 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
       new Headers(init.headers).forEach((value, key) => headers.set(key, value));
     }
 
-    // New Supabase API keys are opaque strings, not bearer JWTs.
     if (
       isNewSupabaseApiKey(supabaseKey) &&
       headers.get("Authorization") === `Bearer ${supabaseKey}`
@@ -32,8 +31,9 @@ function createSupabaseFetch(supabaseKey: string): typeof fetch {
   };
 }
 
-function createMockQueryBuilder() {
-  const result = { data: null, error: null, count: 0 };
+function createExplicitErrorQueryBuilder() {
+  const notConfiguredError = new Error("Supabase admin client is not configured.");
+  const result = { data: null, error: notConfiguredError, count: 0 };
   const promise = Promise.resolve(result);
   const proxy: unknown = new Proxy(promise, {
     get(target, prop) {
@@ -42,7 +42,7 @@ function createMockQueryBuilder() {
           (target[prop as keyof Promise<typeof result>] as (...a: unknown[]) => unknown)(...args);
       }
       if (prop === "single" || prop === "maybeSingle") {
-        return () => Promise.resolve({ data: null, error: null });
+        return () => Promise.resolve({ data: null, error: notConfiguredError });
       }
       return () => proxy;
     },
@@ -51,10 +51,7 @@ function createMockQueryBuilder() {
 }
 
 function createSupabaseAdminClient() {
-  // The project URL is public and may safely reuse the browser URL setting.
   const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
-  // Support both the legacy service-role JWT variable and the modern
-  // Supabase secret API key variable. Both remain server-only credentials.
   const SUPABASE_SERVICE_ROLE_KEY =
     process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY;
 
@@ -63,8 +60,8 @@ function createSupabaseAdminClient() {
       ...(!SUPABASE_URL ? ["SUPABASE_URL or VITE_SUPABASE_URL"] : []),
       ...(!SUPABASE_SERVICE_ROLE_KEY ? ["SUPABASE_SERVICE_ROLE_KEY or SUPABASE_SECRET_KEY"] : []),
     ];
-    console.warn(
-      `[Supabase] Missing environment variable(s): ${missing.join(", ")} — using stub admin client.`,
+    console.error(
+      `[Supabase Admin] Critical: Missing environment variable(s): ${missing.join(", ")} — admin operations will fail with explicit configuration errors.`,
     );
     const notConfiguredError = () => new Error("Supabase admin client is not configured.");
     return {
@@ -74,7 +71,7 @@ function createSupabaseAdminClient() {
           getUserById: async () => ({ data: { user: null }, error: notConfiguredError() }),
         },
       },
-      from: () => createMockQueryBuilder(),
+      from: () => createExplicitErrorQueryBuilder(),
       rpc: async () => ({ data: null, error: notConfiguredError() }),
     } as unknown as ReturnType<typeof createClient<Database>>;
   }
@@ -93,10 +90,6 @@ function createSupabaseAdminClient() {
 
 let _supabaseAdmin: ReturnType<typeof createSupabaseAdminClient> | undefined;
 
-// Server-side Supabase client with service role - bypasses RLS
-// SECURITY: Only use this for trusted server-side operations, never expose to client code
-// Load inside server handlers: const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-// Top-level import is safe only in other .server.ts modules - route files and *.functions.ts ship to the client bundle.
 export const supabaseAdmin = new Proxy({} as ReturnType<typeof createSupabaseAdminClient>, {
   get(_, prop, receiver) {
     if (!_supabaseAdmin) _supabaseAdmin = createSupabaseAdminClient();
