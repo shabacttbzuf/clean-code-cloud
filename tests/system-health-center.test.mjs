@@ -34,3 +34,10 @@ test("System Health Center enforces permissions and handles cancellation safely"
   assert.match(healthPage, /exportJsonReport/);
   assert.match(healthPage, /printReport/);
 });
+
+test("System Health Center does not overstate runtime security probes", () => {
+  assert.match(healthPage, /لا يستطيع إثبات أن RLS مفعّل/);
+  assert.match(healthPage, /لا يفحص ملفات JavaScript المبنية/);
+  assert.match(healthPage, /تعذر حفظ سجل التدقيق/);
+  assert.match(healthPage, /historyQuery\.isError/);
+});
