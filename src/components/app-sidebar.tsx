@@ -40,6 +40,7 @@ import {
   Armchair,
   ChefHat,
   CircleHelp,
+  Activity,
 } from "lucide-react";
 import { useSuperOwner } from "@/hooks/use-super-owner";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
@@ -220,6 +221,7 @@ export function AppSidebar() {
   if (isSuperOwner) systemItems.push({ title: "استوديو تطوير النظام", url: "/settings#developer-studio", icon: Palette });
   if (showAdmin) systemItems.push({ title: "إدارة النظام", url: "/admin", icon: ShieldCheck });
   systemItems.push({ title: "سجل التدقيق", url: "/audit-logs", icon: ScrollText, permission: "audit.view" });
+  systemItems.push({ title: "صحة النظام والتدقيق", url: "/health", icon: Activity, permission: "audit.view" });
 
   const customGroup: AppNavigationGroup = {
     label: "اختصارات مخصصة",

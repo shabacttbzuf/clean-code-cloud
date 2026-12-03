@@ -24,7 +24,7 @@ const APP_LAUNCHER_ROUTE_PATHS = new Set([
   "/products", "/profile", "/purchases", "/reports", "/roles", "/settings",
   "/ads", "/promotions", "/suppliers", "/team-permissions", "/users",
   "/users-admin", "/hr/attendance", "/hr/compensation", "/hr/employees",
-  "/hr/leaves", "/hr/payroll", "/inventory", "/inventory/movements", "/sales",
+  "/hr/leaves", "/hr/payroll", "/inventory", "/inventory/movements", "/sales", "/health",
 ]);
 
 const APP_DESCRIPTIONS: Record<string, string> = {
@@ -67,6 +67,7 @@ const APP_DESCRIPTIONS: Record<string, string> = {
   "/owner-center": "إدارة المالك الرئيسي",
   "/admin": "إدارة وتهيئة النظام",
   "/audit-logs": "سجل العمليات والتدقيق",
+  "/health": "فحص صحة النظام ومكوناته والتدقيق الشامل",
   "/profile": "بيانات حسابك وتفضيلاته",
 };
 
