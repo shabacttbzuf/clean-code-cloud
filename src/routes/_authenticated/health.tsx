@@ -96,7 +96,7 @@ function SystemHealthPage() {
           .limit(10);
         if (!isSuperOwner && tenantId) q = q.eq("tenant_id", tenantId);
         const { data, error } = await q;
-        if (error) return [];
+        if (error) throw error;
         return data ?? [];
       } catch (error) {
         throw new Error(`تعذر تحميل سجل فحوصات النظام: ${error instanceof Error ? error.message : String(error)}`);
@@ -107,7 +107,7 @@ function SystemHealthPage() {
 
   const saveAuditLog = async (summary: { total: number; success: number; warning: number; failure: number; duration: number }) => {
     try {
-      if (!tenantId && !isSuperOwner) return;
+      if (!tenantId && !isSuperOwner) return false;
       const { error } = await supabase.from("audit_logs").insert({
         tenant_id: tenantId || null,
         user_id: userId || null,
@@ -116,13 +116,12 @@ function SystemHealthPage() {
         entity_id: null,
         changes: summary,
       });
-      if (error) {
-        toast.error(`تعذر حفظ سجل التدقيق: ${error.message}`);
-        return;
-      }
+      if (error) throw error;
       await queryClient.invalidateQueries({ queryKey: ["system-health-history"] });
+      return true;
     } catch (error) {
       toast.error(`تعذر حفظ سجل التدقيق: ${error instanceof Error ? error.message : String(error)}`);
+      return false;
     }
   };
 
@@ -454,7 +453,7 @@ function SystemHealthPage() {
     setDurationMs(totalDuration);
     setIsRunning(false);
 
-    await saveAuditLog({
+    const auditSaved = await saveAuditLog({
       total: updated.length,
       success: successCount,
       warning: warningCount,
@@ -462,7 +461,11 @@ function SystemHealthPage() {
       duration: totalDuration,
     });
 
-    toast.success("اكتمل تنفيذ فحوصات النظام؛ راجع النتائج والتحذيرات.");
+    if (auditSaved) {
+      toast.success("اكتمل تنفيذ فحوصات النظام وحُفظ سجل التدقيق؛ راجع النتائج والتحذيرات.");
+    } else {
+      toast.warning("اكتملت الفحوصات، لكن سجل التدقيق لم يُحفظ.");
+    }
   }, [isRunning, canView, isSuperOwner, tenantId, userId]);
 
   const stopTests = () => {
