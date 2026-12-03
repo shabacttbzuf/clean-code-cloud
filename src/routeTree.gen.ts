@@ -370,9 +370,11 @@ export interface FileRoutesByTo {
   '/admin': typeof AuthenticatedAdminRoute
   '/audit-logs': typeof AuthenticatedAuditLogsRoute
   '/branches': typeof AuthenticatedBranchesRoute
+  '/branches/$branchId': typeof AuthenticatedBranchesBranchIdRoute
   '/cash-sessions': typeof AuthenticatedCashSessionsRoute
   '/categories': typeof AuthenticatedCategoriesRoute
   '/companies': typeof AuthenticatedCompaniesRoute
+  '/companies/$companyId': typeof AuthenticatedCompaniesCompanyIdRoute
   '/customers': typeof AuthenticatedCustomersRoute
   '/dashboard': typeof AuthenticatedDashboardRoute
   '/departments': typeof AuthenticatedDepartmentsRoute
