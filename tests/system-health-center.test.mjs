@@ -40,4 +40,6 @@ test("System Health Center does not overstate runtime security probes", () => {
   assert.match(healthPage, /لا يفحص ملفات JavaScript المبنية/);
   assert.match(healthPage, /تعذر حفظ سجل التدقيق/);
   assert.match(healthPage, /historyQuery\.isError/);
+  assert.match(healthPage, /if \(error\) throw error/);
+  assert.match(healthPage, /auditSaved/);
 });
