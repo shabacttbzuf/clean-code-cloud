@@ -7,8 +7,9 @@ import tsconfigPaths from "vite-tsconfig-paths";
 
 export default defineConfig({
   server: {
-    // Quick Tunnels use a new subdomain on each run; keep the allowlist scoped to Cloudflare Tunnel hosts.
-    allowedHosts: [".trycloudflare.com"],
+    host: "0.0.0.0",
+    port: 3000,
+    allowedHosts: true,
   },
   plugins: [
     tanstackStart({
