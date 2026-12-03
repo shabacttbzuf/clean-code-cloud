@@ -184,7 +184,7 @@ function BranchesPage() {
                       <Building2 className="h-5 w-5" />
                     </div>
                     <div>
-                      <div className="font-semibold"><Link to="/branches/$branchId" params={{ branchId: b.id }} className="text-primary hover:underline">{b.name}</Link></div>
+                      <div className="font-semibold"><Link to="/branches/$branchId" params={() => ({ branchId: b.id })} className="text-primary hover:underline">{b.name}</Link></div>
                       <div className="text-xs text-muted-foreground">{b.currency}</div>
                     </div>
                   </div>
@@ -209,7 +209,7 @@ function BranchesPage() {
                   )}
                 </div>
                 <div className="mt-4 flex gap-2 border-t pt-3">
-                  <Button size="sm" variant="outline" className="flex-1" asChild><Link to="/branches/$branchId" params={{ branchId: b.id }}>تفاصيل الفرع</Link></Button>
+                  <Button size="sm" variant="outline" className="flex-1" asChild><Link to="/branches/$branchId" params={() => ({ branchId: b.id })}>تفاصيل الفرع</Link></Button>
                   {canEditBranch && (
                     <div className="flex flex-1 gap-2">
                       {canEditBranch && <Button size="sm" variant="ghost" className="flex-1" onClick={() => { setEditing(b); setOpen(true); }}>
