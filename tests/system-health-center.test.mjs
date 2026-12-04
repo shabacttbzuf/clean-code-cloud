@@ -60,3 +60,11 @@ test("System Health Center reports authentication lookup errors explicitly", () 
   assert.match(healthPage, /if \(userError \|\| !authId\)/);
   assert.match(healthPage, /userError\?\.message/);
 });
+
+
+test("System Health Center does not treat missing or pending CI runs as healthy", () => {
+  assert.match(healthPage, /لم يتم العثور على تشغيلات سابقة لـ GitHub Actions/);
+  assert.match(healthPage, /latest\.status !== "completed"/);
+  assert.match(healthPage, /latest\.conclusion !== "success"/);
+  assert.match(healthPage, /لا يمكن اعتباره ناجحاً/);
+});
