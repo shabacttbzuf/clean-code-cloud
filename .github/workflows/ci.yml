@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@v2
@@ -29,18 +31,37 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Repository-wide lint currently has a documented pre-existing baseline.
-      # Keep the existing scoped server lint gate explicit; do not report it as full-project lint.
-      - name: Lint changed server modules
-        run: >-
-          bunx eslint
-          src/lib/users.functions.ts
-          src/lib/super-owner.functions.ts
-          src/lib/hr.functions.ts
-          src/lib/enterprise.functions.ts
-          src/lib/pos-access.functions.ts
-          --rule 'prettier/prettier: off'
-          --rule '@typescript-eslint/no-explicit-any: off'
+      # Incremental lint gate: inspect every changed application TS/TSX module,
+      # while the legacy repository-wide lint baseline is remediated separately.
+      - name: Lint all changed application modules
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_BEFORE: ${{ github.event.before }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            BASE_SHA="$PR_BASE_SHA"
+          else
+            BASE_SHA="$EVENT_BEFORE"
+          fi
+          if [ -z "$BASE_SHA" ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            BASE_SHA="$(git rev-parse HEAD^)"
+          fi
+          mapfile -t changed_files < <(
+            git diff --name-only "$BASE_SHA" "$HEAD_SHA" -- 'src/*.ts' 'src/*.tsx' 'src/**/*.ts' 'src/**/*.tsx' |
+              grep -E '\.(ts|tsx)$' || true
+          )
+          if [ "${#changed_files[@]}" -eq 0 ]; then
+            echo "No changed application TypeScript modules to lint."
+            exit 0
+          fi
+          printf 'Linting %s changed application module(s):\n' "${#changed_files[@]}"
+          printf ' - %s\n' "${changed_files[@]}"
+          bunx eslint "${changed_files[@]}" \
+            --rule 'prettier/prettier: off' \
+            --rule '@typescript-eslint/no-explicit-any: off'
 
       - name: Typecheck
         run: bun run typecheck
