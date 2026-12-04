@@ -51,7 +51,7 @@ test("System Health Center never reports cancelled or partial scans as successfu
   assert.match(healthPage, /cancelRef\.current \|\| updated\.some\(\(test\) => test\.status === "cancelled" \|\| test\.status === "not_run"\)/);
   assert.match(healthPage, /notRunCount > 0 \? \(completedCount === 0 \? "لم يبدأ الفحص بعد" : "فحص غير مكتمل"\)/);
   assert.match(healthPage, /cancelled: updated\.filter\(\(test\) => test\.status === "cancelled"\)\.length/);
-  assert.match(healthPage, /incomplete: updated\.some\(\(test\) => test\.status === "cancelled" \|\| test\.status === "not_run"\)/);
+  assert.match(healthPage, /incomplete: cancelRef\.current \|\| updated\.some\(\(test\) => test\.status === "cancelled" \|\| test\.status === "not_run"\)/);
   assert.match(healthPage, /جارٍ إيقاف الفحص بأمان بعد إنهاء الاختبار الجاري/);
 });
 
