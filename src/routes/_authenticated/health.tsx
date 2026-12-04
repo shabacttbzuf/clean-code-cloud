@@ -41,8 +41,8 @@ const INITIAL_TESTS: Omit<HealthTestItem, "status">[] = [
 
   // Permissions & Isolation
   { id: "perm_super_owner", category: "permissions", name: "صلاحيات المالك الرئيسي (Super Owner)", description: "التحقق من حالة المالك الرئيسي وصلاحياته الاستثنائية." },
-  { id: "perm_tenant_scope", category: "permissions", name: "عزل الشركات والفروع (Tenant Scope)", description: "التحقق من فرض عزل البيانات بين الشركات والفروع وعدم تسربها." },
-  { id: "perm_rls_enforcement", category: "permissions", name: "سلامة سياسات RLS", description: "التحقق من تفعيل سياسات الأمان على مستوى صفوف قاعدة البيانات." },
+  { id: "perm_tenant_scope", category: "permissions", name: "نطاق المؤسسة النشط", description: "التحقق من وجود نطاق مؤسسة نشط للجلسة الحالية؛ لا يختبر منع الوصول بين المؤسسات." },
+  { id: "perm_rls_enforcement", category: "permissions", name: "فحص تمهيدي لسياسات RLS", description: "تنفيذ استعلام ضمن الجلسة الحالية؛ التحقق الفعلي من RLS والعزل يتم عبر كتالوج قاعدة البيانات واختبارات pgTAP." },
 
   // Database Probes
   { id: "db_profiles", category: "database", name: "فحص جدول الملفات الشخصية", description: "التحقق من إمكانية قراءة جدول profiles بصورة آمنة." },
@@ -63,7 +63,7 @@ const INITIAL_TESTS: Omit<HealthTestItem, "status">[] = [
   { id: "conn_internet", category: "connectivity", name: "اتصال المتصفح بالإنترنت", description: "التحقق من حالة الاتصال بشبكة الإنترنت (navigator.onLine)." },
   { id: "conn_supabase_ping", category: "connectivity", name: "الاتصال بخدمة Supabase", description: "التحقق من إمكانية الاتصال بخادم قاعدة البيانات." },
   { id: "conn_service_worker", category: "connectivity", name: "حالة Service Worker", description: "التحقق من تسجيل وتفعيل Service Worker الخاص بالتطبيق." },
-  { id: "conn_offline_first", category: "connectivity", name: "جاهزية التخزين المحلي (Offline First)", description: "التحقق من توفر LocalStorage وIndexedDB للتخزين المؤقت." },
+  { id: "conn_offline_first", category: "connectivity", name: "جاهزية التخزين المحلي", description: "التحقق من توفر LocalStorage للتخزين المحلي." },
 ];
 
 function SystemHealthPage() {
@@ -422,7 +422,7 @@ function SystemHealthPage() {
             try {
               window.localStorage.setItem("__health_probe__", "1");
               window.localStorage.removeItem("__health_probe__");
-              details = "التخزين المحلي (LocalStorage / Offline Store) جاهز ويعمل بكفاءة.";
+              details = "تخزين LocalStorage متاح ويعمل.";
             } catch {
               status = "warning";
               reason = "التخزين المحلي معطل أو غير متاح في وضع التصفح الخفي.";
