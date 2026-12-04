@@ -77,6 +77,7 @@ function SystemHealthPage() {
     INITIAL_TESTS.map((t) => ({ ...t, status: "not_run" }))
   );
   const [isRunning, setIsRunning] = useState(false);
+  const [scanCancelled, setScanCancelled] = useState(false);
   const [startTime, setStartTime] = useState<string | null>(null);
   const [endTime, setEndTime] = useState<string | null>(null);
   const [durationMs, setDurationMs] = useState<number | null>(null);
@@ -128,6 +129,7 @@ function SystemHealthPage() {
   const runAllTests = useCallback(async () => {
     if (isRunning) return;
     cancelRef.current = false;
+    setScanCancelled(false);
     setIsRunning(true);
     setStartTime(new Date().toISOString());
     setEndTime(null);
@@ -357,7 +359,7 @@ function SystemHealthPage() {
                   details = "لم يتم العثور على تشغيلات سابقة لـ GitHub Actions.";
                 } else {
                   details = `آخر تشغيل #${latest.run_number} (${latest.head_sha?.slice(0, 7)}) — الحالة: ${latest.status} | النتيجة: ${latest.conclusion || "قيد التشغيل"}`;
-                  if (latest.conclusion === "failure") {
+                  if (latest.status === "completed" && latest.conclusion !== "success") {
                     status = "warning";
                     reason = "آخر تشغيل لـ CI انتهى بالفشل.";
                     remediation = "راجع سجلات GitHub Actions لمعالجة الأخطاء.";
@@ -458,11 +460,11 @@ function SystemHealthPage() {
       warning: warningCount,
       failure: failureCount,
       cancelled: updated.filter((test) => test.status === "cancelled").length,
-      incomplete: updated.some((test) => test.status === "cancelled" || test.status === "not_run"),
+      incomplete: cancelRef.current || updated.some((test) => test.status === "cancelled" || test.status === "not_run"),
       duration: totalDuration,
     });
 
-    const wasCancelled = updated.some((test) => test.status === "cancelled");
+    const wasCancelled = cancelRef.current || updated.some((test) => test.status === "cancelled");
     if (wasCancelled) {
       toast.info(auditSaved ? "أُلغي الفحص وحُفظت نتائجه الجزئية في سجل التدقيق." : "أُلغي الفحص ولم يُحفظ سجل التدقيق.");
     } else if (auditSaved) {
@@ -475,6 +477,7 @@ function SystemHealthPage() {
 
   const stopTests = () => {
     cancelRef.current = true;
+    setScanCancelled(true);
     // Keep the run locked until its async loop observes cancellation and exits.
     toast.info("جارٍ إيقاف الفحص بأمان بعد إنهاء الاختبار الجاري.");
   };
@@ -490,7 +493,7 @@ function SystemHealthPage() {
 
   const overallResult =
     failureCount > 0 ? "فشل / يتطلب معالجة" :
-    cancelledCount > 0 ? "أُلغي الفحص — النتائج غير مكتملة" :
+    scanCancelled || cancelledCount > 0 ? "أُلغي الفحص — النتائج غير مكتملة" :
     notRunCount > 0 ? (completedCount === 0 ? "لم يبدأ الفحص بعد" : "فحص غير مكتمل") :
     warningCount > 0 ? "اكتمل مع تحذيرات" :
     completedCount === 0 ? "لم يبدأ الفحص بعد" : "اكتمل الفحص دون تحذيرات";
@@ -501,7 +504,7 @@ function SystemHealthPage() {
       system: "إدارة الوتيري بلس — مركز صحة النظام والتدقيق الشامل",
       createdAt: new Date().toISOString(),
       overallResult,
-      stats: { successCount, warningCount, failureCount, cancelledCount, notRunCount, total: tests.length },
+      stats: { successCount, warningCount, failureCount, cancelledCount, notRunCount, scanCancelled, total: tests.length },
       durationMs,
       tests,
     };
