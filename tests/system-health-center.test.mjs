@@ -68,3 +68,11 @@ test("System Health Center does not treat missing or pending CI runs as healthy"
   assert.match(healthPage, /latest\.conclusion !== "success"/);
   assert.match(healthPage, /لا يمكن اعتباره ناجحاً/);
 });
+
+
+test("System Health Center descriptions match the actual scope of tenant, RLS, and local storage probes", () => {
+  assert.match(healthPage, /لا يختبر منع الوصول بين المؤسسات/);
+  assert.match(healthPage, /التحقق الفعلي من RLS والعزل يتم عبر كتالوج قاعدة البيانات واختبارات pgTAP/);
+  assert.match(healthPage, /التحقق من توفر LocalStorage للتخزين المحلي/);
+  assert.doesNotMatch(healthPage, /التحقق من توفر LocalStorage وIndexedDB/);
+});
