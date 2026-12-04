@@ -105,7 +105,7 @@ function SystemHealthPage() {
     enabled: canView && !tLoading,
   });
 
-  const saveAuditLog = async (summary: { total: number; success: number; warning: number; failure: number; duration: number }) => {
+  const saveAuditLog = async (summary: { total: number; success: number; warning: number; failure: number; cancelled: number; incomplete: boolean; duration: number }) => {
     try {
       if (!tenantId && !isSuperOwner) return false;
       const { error } = await supabase.from("audit_logs").insert({
@@ -172,12 +172,12 @@ function SystemHealthPage() {
             break;
           }
           case "auth_user_match": {
-            const { data: userRes } = await supabase.auth.getUser();
+            const { data: userRes, error: userError } = await supabase.auth.getUser();
             const authId = userRes?.user?.id;
-            if (!authId) {
+            if (userError || !authId) {
               status = "failure";
-              reason = "تعذر جلب معرف المستخدم النشط auth.getUser().";
-              remediation = "تحقق من حالة الاتصال بخدمة المصادقة.";
+              reason = userError?.message || "لم تُرجع خدمة المصادقة مستخدماً نشطاً.";
+              remediation = "تحقق من صلاحية الجلسة واتصال خدمة المصادقة، ثم أعد تسجيل الدخول عند الحاجة.";
             } else {
               const { data: profile, error: profErr } = await supabase
                 .from("profiles")
@@ -189,7 +189,7 @@ function SystemHealthPage() {
                 reason = "لم يتم العثور على سجل الملف الشخصي مطابقاً لـ auth.uid().";
                 remediation = "تأكد من اكتمال إنشاء الملف الشخصي للمستخدم.";
               } else {
-                details = `تم مطابقة المستخدم بنجاح: ${(profile as any).full_name || authId}`;
+                details = `تم مطابقة المستخدم بنجاح: ${profile.full_name || authId}`;
               }
             }
             break;
@@ -458,11 +458,16 @@ function SystemHealthPage() {
       success: successCount,
       warning: warningCount,
       failure: failureCount,
+      cancelled: updated.filter((test) => test.status === "cancelled").length,
+      incomplete: updated.some((test) => test.status === "cancelled" || test.status === "not_run"),
       duration: totalDuration,
     });
 
-    if (auditSaved) {
-      toast.success("اكتمل تنفيذ فحوصات النظام وحُفظ سجل التدقيق؛ راجع النتائج والتحذيرات.");
+    const wasCancelled = updated.some((test) => test.status === "cancelled");
+    if (wasCancelled) {
+      toast.info(auditSaved ? "أُلغي الفحص وحُفظت نتائجه الجزئية في سجل التدقيق." : "أُلغي الفحص ولم يُحفظ سجل التدقيق.");
+    } else if (auditSaved) {
+      toast.success("اكتملت فحوصات النظام وحُفظ سجل التدقيق؛ راجع النتائج والتحذيرات.");
     } else {
       toast.warning("اكتملت الفحوصات، لكن سجل التدقيق لم يُحفظ.");
     }
@@ -470,21 +475,25 @@ function SystemHealthPage() {
 
   const stopTests = () => {
     cancelRef.current = true;
-    setIsRunning(false);
-    toast.info("تم إيقاف الفحص بناءً على طلبك.");
+    // Keep the run locked until its async loop observes cancellation and exits.
+    toast.info("جارٍ إيقاف الفحص بأمان بعد إنهاء الاختبار الجاري.");
   };
 
   const successCount = tests.filter((t) => t.status === "success").length;
   const warningCount = tests.filter((t) => t.status === "warning").length;
   const failureCount = tests.filter((t) => t.status === "failure").length;
   const notRunCount = tests.filter((t) => t.status === "not_run").length;
+  const cancelledCount = tests.filter((t) => t.status === "cancelled").length;
   const completedCount = successCount + warningCount + failureCount;
-  const progressPercent = Math.round((completedCount / tests.length) * 100);
+  const attemptedCount = completedCount + cancelledCount;
+  const progressPercent = Math.round((attemptedCount / tests.length) * 100);
 
   const overallResult =
-    failureCount > 0 ? "فشل جزئي / تطلب معالجة" :
-    warningCount > 0 ? "نجاح مع تحذيرات" :
-    completedCount === 0 ? "لم يبدأ الفحص بعد" : "نجاح تام - النظام سليم";
+    failureCount > 0 ? "فشل / يتطلب معالجة" :
+    cancelledCount > 0 ? "أُلغي الفحص — النتائج غير مكتملة" :
+    notRunCount > 0 ? (completedCount === 0 ? "لم يبدأ الفحص بعد" : "فحص غير مكتمل") :
+    warningCount > 0 ? "اكتمل مع تحذيرات" :
+    completedCount === 0 ? "لم يبدأ الفحص بعد" : "اكتمل الفحص دون تحذيرات";
 
   // Export report as JSON
   const exportJsonReport = () => {
@@ -492,7 +501,7 @@ function SystemHealthPage() {
       system: "إدارة الوتيري بلس — مركز صحة النظام والتدقيق الشامل",
       createdAt: new Date().toISOString(),
       overallResult,
-      stats: { successCount, warningCount, failureCount, notRunCount, total: tests.length },
+      stats: { successCount, warningCount, failureCount, cancelledCount, notRunCount, total: tests.length },
       durationMs,
       tests,
     };
