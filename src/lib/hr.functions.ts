@@ -108,8 +108,7 @@ export const rejectPayroll = createServerFn({ method: "POST" })
   )
   .handler(async ({ data, context }) => {
     await assertPermission(context.supabase, context.userId, data.tenant_id, "payroll.approve");
-    const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
-    const { error } = await supabaseAdmin.rpc("reject_payroll_run", {
+    const { error } = await context.supabase.rpc("reject_payroll_run", {
       _run_id: data.id,
       _tenant_id: data.tenant_id,
       _reason: data.reason,
