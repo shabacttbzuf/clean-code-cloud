@@ -242,7 +242,7 @@ RLS مفعّل على جميع جداول public وفق آخر فحص موثق،
 | `on_purchase_item_insert()` | لا | Trigger لحركة المخزون عند الشراء؛ يعتمد على سجل الشراء/العناصر |
 | `on_sale_item_insert()` | لا | Trigger لحركة المخزون عند البيع؛ يعتمد على سجل البيع/العناصر |
 | `prevent_leave_self_approval()` | لا | Trigger يمنع اعتماد المستخدم لطلب إجازته أو تغيير حقول القرار |
-| `reject_payroll_run(...,_actor_id)` | لا | دالة إدارية حساسة؛ تقبل actor_id كمدخل ولا تثبت auth.uid داخل الجسم. لا تمنح للعميل؛ يجب مراجعة جميع مستدعيها والتأكد أن actor_id مشتق من جلسة موثوقة |
+| `reject_payroll_run(...,_actor_id)` | عولج في `20261204040000_secure_payroll_rejection_actor_scope.sql` | نُقلت الدالة الحساسة إلى `private` مع تحقق `auth.uid()` وتطابق `_actor_id` والصلاحية `payroll.approve` ونطاق الشركة/الفرع؛ وأصبح مسار `public` غلافاً `SECURITY INVOKER` بصلاحية `authenticated` فقط، ويستدعيه الخادم بعميل الجلسة بدلاً من Service Role. |
 | `replace_user_role_in_tenant(...,_actor_id)` | لا | تتحقق من نطاق الفاعل والهدف والصلاحية والشركة والفرع، لكن _actor_id مدخل يمرره المستدعي. يجب ألا تُمنح مباشرة للعميل دون wrapper يتحقق من auth.uid |
 | `transfer_user_role_branch(...)` | لا | تتحقق من المستأجر والشركة والفرع وتحمي حساب Super Owner، لكنها لا تتحقق من هوية الفاعل أو صلاحية النقل داخل الجسم. يجب أن تبقى محصورة في استدعاء داخلي موثوق إلى أن تُراجع سلسلة الاستدعاء |
 
