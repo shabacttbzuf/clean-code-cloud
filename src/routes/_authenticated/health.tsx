@@ -356,13 +356,19 @@ function SystemHealthPage() {
                 const json = await res.json();
                 const latest = json.workflow_runs?.[0];
                 if (!latest) {
-                  details = "لم يتم العثور على تشغيلات سابقة لـ GitHub Actions.";
+                  status = "warning";
+                  reason = "لم يتم العثور على تشغيلات سابقة لـ GitHub Actions.";
+                  remediation = "شغّل CI للفرع الرئيسي وتحقق من وجود نتيجة حديثة.";
                 } else {
                   details = `آخر تشغيل #${latest.run_number} (${latest.head_sha?.slice(0, 7)}) — الحالة: ${latest.status} | النتيجة: ${latest.conclusion || "قيد التشغيل"}`;
-                  if (latest.status === "completed" && latest.conclusion !== "success") {
+                  if (latest.status !== "completed") {
                     status = "warning";
-                    reason = "آخر تشغيل لـ CI انتهى بالفشل.";
-                    remediation = "راجع سجلات GitHub Actions لمعالجة الأخطاء.";
+                    reason = "تشغيل CI الأخير لم يكتمل بعد؛ لا يمكن اعتباره ناجحاً.";
+                    remediation = "انتظر اكتمال GitHub Actions ثم أعد الفحص.";
+                  } else if (latest.conclusion !== "success") {
+                    status = "warning";
+                    reason = `آخر تشغيل لـ CI انتهى بالنتيجة: ${latest.conclusion || "غير محددة"}.`;
+                    remediation = "راجع سجلات GitHub Actions لمعالجة النتيجة غير الناجحة.";
                   }
                 }
               }
