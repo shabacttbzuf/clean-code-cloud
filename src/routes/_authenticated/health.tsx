@@ -451,7 +451,6 @@ function SystemHealthPage() {
     const totalDuration = endTs - startTs;
     setEndTime(new Date().toISOString());
     setDurationMs(totalDuration);
-    setIsRunning(false);
 
     const auditSaved = await saveAuditLog({
       total: updated.length,
@@ -471,6 +470,7 @@ function SystemHealthPage() {
     } else {
       toast.warning("اكتملت الفحوصات، لكن سجل التدقيق لم يُحفظ.");
     }
+    setIsRunning(false);
   }, [isRunning, canView, isSuperOwner, tenantId, userId]);
 
   const stopTests = () => {
