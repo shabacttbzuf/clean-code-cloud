@@ -21,7 +21,7 @@ SELECT ok(
 
 SELECT ok(
   (SELECT prosrc NOT LIKE '%DELETE FROM public.payroll_items%'
-   FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
+   FROM pg_proc WHERE oid='private.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   'rejecting a run does not delete its payroll item history'
 );
 
@@ -30,13 +30,13 @@ SELECT ok(
           AND prosrc NOT LIKE '%total_net = 0%'
           AND prosrc NOT LIKE '%total_bonuses = 0%'
           AND prosrc NOT LIKE '%total_deductions = 0%'
-   FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
+   FROM pg_proc WHERE oid='private.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   'rejecting a run does not erase its calculated financial totals'
 );
 
 SELECT ok(
   (SELECT position('SET payroll_item_id = NULL' in prosrc) > 0
-   FROM pg_proc WHERE oid='public.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
+   FROM pg_proc WHERE oid='private.reject_payroll_run(uuid,uuid,text,uuid)'::regprocedure),
   'source bonuses and deductions are released for a corrected rerun'
 );
 
