@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Search, LayoutGrid, Crown, Building, Briefcase, BadgeCheck,
-  KeyRound, History, UsersRound, ShieldCheck, ScrollText, Palette, Bookmark, Star, X, Clock, UserRound,
+  KeyRound, History, UsersRound, ShieldCheck, ScrollText, Palette, Bookmark, Star, X, Clock, UserRound, Activity,
 } from "lucide-react";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
 import { normalizeCustomShortcuts } from "@/lib/navigation-shortcuts";
@@ -169,6 +169,7 @@ export function AppLauncher() {
     if (isSuperOwner) systemItems.push({ title: "استوديو تطوير النظام", url: "/settings#developer-studio", icon: Palette });
     if (isSuperOwner || totalCount === 0) systemItems.push({ title: "إدارة النظام", url: "/admin", icon: ShieldCheck });
     systemItems.push({ title: "سجل التدقيق", url: "/audit-logs", icon: ScrollText, permission: "audit.view" });
+    systemItems.push({ title: "صحة النظام والتدقيق", url: "/health", icon: Activity, permission: "audit.view" });
 
     const sourceGroups: AppNavigationGroup[] = [
       ...appNavigationGroups,
