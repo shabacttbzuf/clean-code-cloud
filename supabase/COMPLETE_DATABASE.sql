@@ -25487,4 +25487,7 @@ CREATE INDEX IF NOT EXISTS idx_sales_voided_by_fk
 
 COMMIT;
 
+
+CREATE INDEX IF NOT EXISTS idx_expenses_payroll_run_tenant_fk
+  ON public.expenses (payroll_run_id, tenant_id);
 -- END MIGRATION: 20261207010000_index_remaining_foreign_keys.sql
