@@ -14,4 +14,7 @@ CREATE INDEX IF NOT EXISTS idx_payroll_runs_paid_by_fk
 CREATE INDEX IF NOT EXISTS idx_sales_voided_by_fk
   ON public.sales (voided_by);
 
+CREATE INDEX IF NOT EXISTS idx_expenses_payroll_run_tenant_fk
+  ON public.expenses (payroll_run_id, tenant_id);
+
 COMMIT;
