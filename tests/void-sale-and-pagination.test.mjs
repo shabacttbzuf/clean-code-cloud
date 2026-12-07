@@ -71,7 +71,7 @@ test("void_sale_idempotent enforces permissions, branch scope, inventory restora
   assert.match(migration, /Cannot void a cash sale from a closed cash session/);
   assert.match(migration, /Cannot void a sale with existing refunds/);
   const replayScopeMigration = read("supabase/migrations/20261208030000_scope_void_sale_idempotency_result.sql");
-  assert.match(replayScopeMigration, /IF FOUND THEN[\\s\\S]*private\\.can_access_branch\\(v_actor_id, _tenant_id, v_sale\\.branch_id\\)[\\s\\S]*RETURN v_sale;/);
+  assert.match(replayScopeMigration, /IF FOUND THEN[\s\S]*private\.can_access_branch\(v_actor_id, _tenant_id, v_sale\.branch_id\)[\s\S]*RETURN v_sale;/);
 
 
   const salesIndex = read("src/routes/_authenticated/sales.index.tsx");
