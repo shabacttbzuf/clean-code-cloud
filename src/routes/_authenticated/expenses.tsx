@@ -128,6 +128,7 @@ function Page() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["expenses"] });
+      qc.invalidateQueries({ queryKey: ["cash-sessions"] });
       toast.success("تم"); setOpen(false);
       setAmount(""); setDescription(""); setCategoryId("none"); setBranchId("none");
       setPaymentMethod("cash"); setCashSessionId("none");
@@ -158,7 +159,7 @@ function Page() {
                   </Select>
                 </div>
                 <div className="space-y-2"><Label>الفرع</Label>
-                  <Select value={branchId} onValueChange={setBranchId}>
+                  <Select value={branchId} onValueChange={(value) => { setBranchId(value); setCashSessionId("none"); }}>
                     <SelectTrigger><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="none">عام</SelectItem>
@@ -172,7 +173,7 @@ function Page() {
                 {paymentMethod === "cash" && <div className="space-y-2"><Label>الوردية النقدية</Label><Select value={cashSessionId} onValueChange={setCashSessionId} disabled={branchId === "none" || cashSessions.isLoading}><SelectTrigger><SelectValue placeholder="اختر الوردية المفتوحة" /></SelectTrigger><SelectContent>{(cashSessions.data ?? []).map((s) => <SelectItem key={s.id} value={s.id}>{formatDate(s.opened_at)}</SelectItem>)}</SelectContent></Select>{branchId !== "none" && !cashSessions.isLoading && (cashSessions.data?.length ?? 0) === 0 && <p className="text-xs text-destructive">لا توجد وردية مفتوحة لهذا الفرع.</p>}</div>}
               </div>
               <div className="space-y-2"><Label>الوصف</Label><Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} /></div>
-              <DialogFooter><Button type="submit" disabled={!canCreateExpense || create.isPending}>{create.isPending && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}حفظ</Button></DialogFooter>
+              <DialogFooter><Button type="submit" disabled={!canCreateExpense || create.isPending || (paymentMethod === "cash" && (branchId === "none" || cashSessionId === "none"))}>{create.isPending && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}حفظ</Button></DialogFooter>
             </form>
           </DialogContent>
         </Dialog>
