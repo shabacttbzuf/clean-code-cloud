@@ -47,6 +47,7 @@ test("cash expenses carry a branch-scoped cash session into the reconciliation m
   assert.match(expenses, /setBranchId\(value\); setCashSessionId\("none"\)/);
   assert.match(expenses, /cashSessionId === "none"/);
   assert.match(migration, /expense_cash_session_id/);
+  assert.match(migration, /_expense_payment_method IS NULL/);
   assert.match(migration, /FOR UPDATE/);
   assert.match(migration, /private\.can_access_branch/);
   assert.match(migration, /sum\(e\.amount\)/);
