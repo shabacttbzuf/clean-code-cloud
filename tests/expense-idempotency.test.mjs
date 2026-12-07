@@ -41,18 +41,19 @@ test("expense idempotency metadata requires a private transaction capability", (
 
 test("cash expenses carry a branch-scoped cash session into the reconciliation migration", () => {
   const migration = readFileSync(new URL("../supabase/migrations/20261208010000_expense_cash_session_reconciliation.sql", import.meta.url), "utf8");
-  assert.match(expenses, /_expense_payment_method: paymentMethod/);
-  assert.match(expenses, /_expense_cash_session_id:/);
+  assert.match(expenses, /_payment_method: paymentMethod/);
+  assert.match(expenses, /_cash_session_id:/);
   assert.match(expenses, /cash_sessions/);
   assert.match(expenses, /setBranchId\(value\); setCashSessionId\("none"\)/);
   assert.match(expenses, /cashSessionId === "none"/);
-  assert.match(migration, /expense_cash_session_id/);
-  assert.match(migration, /_expense_payment_method IS NULL/);
+  assert.match(migration, /cash_session_id/);
+  assert.match(migration, /DROP CONSTRAINT expenses_payroll_payment_details_check/);
   assert.match(migration, /FOR UPDATE/);
   assert.match(migration, /private\.can_access_branch/);
   assert.match(migration, /sum\(e\.amount\)/);
-  assert.match(migration, /expense_payment_method = 'cash'/);
+  assert.match(migration, /payment_method = 'cash'/);
+  assert.match(migration, /ADD CONSTRAINT expenses_payroll_payment_details_check/);
   assert.match(migration, /SECURITY INVOKER/);
   assert.equal((migration.match(/sum\(e\.amount\)/g) ?? []).length, 2);
-  assert.match(migration, /WHERE e\.expense_cash_session_id = v_session\.id/);
+  assert.match(migration, /WHERE e\.cash_session_id = v_session\.id/);
 });
