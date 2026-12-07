@@ -495,3 +495,58 @@ html {
   .pos-page { height: auto; min-height: 0; overflow: visible; }
   .pos-page > .grid { min-height: 0; }
 }
+
+
+/* Colorful icon system — shared visual-only enhancement for every route and tab. */
+:root {
+  --icon-blue: #3976c6; --icon-cyan: #1596ad; --icon-teal: #159b83;
+  --icon-green: #269b62; --icon-violet: #8060c9; --icon-purple: #9855bd;
+  --icon-pink: #d05291; --icon-orange: #d77a32; --icon-amber: #bd861e;
+  --icon-red: #d14e55; --icon-slate: #64748b;
+}
+
+/* Give neutral Lucide icons a crisp, accessible color without touching layout. */
+svg.lucide:not(.text-white):not(.text-success):not(.text-destructive):not(.text-warning) {
+  color: var(--icon-blue); stroke-width: 1.9;
+  transition: color 180ms ease, transform 180ms cubic-bezier(0.2, 0.7, 0.2, 1), filter 180ms ease;
+}
+
+/* Semantic color families: commerce, stock, people, organization, reports and actions. */
+svg.lucide:is(.lucide-shopping-cart,.lucide-receipt,.lucide-shopping-bag,.lucide-scan-line,.lucide-credit-card,.lucide-banknote) { color: var(--icon-blue); }
+svg.lucide:is(.lucide-package,.lucide-box,.lucide-boxes,.lucide-warehouse,.lucide-tags,.lucide-tag,.lucide-clipboard-list) { color: var(--icon-violet); }
+svg.lucide:is(.lucide-users,.lucide-user,.lucide-user-round,.lucide-contact,.lucide-id-card,.lucide-briefcase-business,.lucide-user-cog) { color: var(--icon-purple); }
+svg.lucide:is(.lucide-building,.lucide-building-2,.lucide-git-branch,.lucide-network,.lucide-store) { color: var(--icon-teal); }
+svg.lucide:is(.lucide-chart-bar,.lucide-chart-column,.lucide-chart-line,.lucide-chart-pie,.lucide-trending-up) { color: var(--icon-cyan); }
+svg.lucide:is(.lucide-calendar,.lucide-calendar-days,.lucide-clock,.lucide-timer,.lucide-history,.lucide-alarm-clock) { color: var(--icon-orange); }
+svg.lucide:is(.lucide-bell,.lucide-megaphone,.lucide-gift,.lucide-sparkles,.lucide-heart,.lucide-star) { color: var(--icon-pink); }
+svg.lucide:is(.lucide-shield,.lucide-shield-check,.lucide-lock,.lucide-key-round,.lucide-fingerprint,.lucide-shield-alert) { color: var(--icon-green); }
+svg.lucide:is(.lucide-wallet,.lucide-wallet-cards,.lucide-coins,.lucide-circle-dollar-sign,.lucide-hand-coins,.lucide-calculator,.lucide-landmark) { color: var(--icon-amber); }
+svg.lucide:is(.lucide-trash,.lucide-trash-2,.lucide-x-circle,.lucide-circle-x,.lucide-ban,.lucide-octagon-alert) { color: var(--icon-red); }
+svg.lucide:is(.lucide-settings,.lucide-sliders-horizontal,.lucide-wrench,.lucide-cog,.lucide-ellipsis,.lucide-more-horizontal) { color: var(--icon-slate); }
+
+/* Add a small amount of depth while preserving white-on-color launcher icons. */
+:where(.workspace-tabs, [data-sidebar], .app-launcher-panel) svg.lucide:not(.text-white) {
+  filter: drop-shadow(0 1px 1px rgb(16 43 78 / 8%));
+}
+:where(button, a, [role="button"], [role="tab"]):hover > svg.lucide:not(.text-white),
+:where(button, a, [role="button"], [role="tab"]):focus-visible > svg.lucide:not(.text-white) {
+  transform: translateY(-1px) scale(1.08);
+  filter: drop-shadow(0 2px 3px rgb(16 43 78 / 16%));
+}
+
+/* Motion is short, interaction-led, and disabled for reduced-motion preferences. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes icon-attention {
+    0%, 100% { transform: rotate(0deg) scale(1); }
+    35% { transform: rotate(-7deg) scale(1.08); }
+    70% { transform: rotate(5deg) scale(1.08); }
+  }
+  :where(button, a, [role="button"]):hover > svg.lucide.lucide-bell,
+  :where(button, a, [role="button"]):focus-visible > svg.lucide.lucide-bell {
+    animation: icon-attention 420ms ease both;
+  }
+  .app-launcher-panel a:hover svg.lucide { transform: translateY(-2px) scale(1.1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  svg.lucide { transition: none !important; animation: none !important; }
+}
