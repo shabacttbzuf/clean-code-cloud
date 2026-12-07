@@ -25868,7 +25868,7 @@ BEGIN
     IF NOT FOUND OR v_session.status <> 'open' THEN
       RAISE EXCEPTION 'Cash session is not open for this payroll branch' USING ERRCODE = '55000';
     END IF;
-    IF v_session.cashier_id <> v_actor
+    IF v_session.cashier_id IS DISTINCT FROM v_actor
        AND NOT private.is_tenant_admin(v_actor, _tenant_id)
        AND NOT public.is_super_owner(v_actor) THEN
       RAISE EXCEPTION 'Cannot use another cashier session for payroll disbursement' USING ERRCODE = '42501';
