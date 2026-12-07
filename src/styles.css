@@ -550,3 +550,7 @@ svg.lucide:is(.lucide-settings,.lucide-sliders-horizontal,.lucide-wrench,.lucide
 @media (prefers-reduced-motion: reduce) {
   svg.lucide { transition: none !important; animation: none !important; }
 }
+
+
+/* Keep the launcher’s white glyphs crisp against its vivid app tiles. */
+.app-launcher-panel a svg.lucide { color: #ffffff; }
