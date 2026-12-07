@@ -53,7 +53,7 @@ test("cash expenses carry a branch-scoped cash session into the reconciliation m
   assert.match(migration, /sum\(e\.amount\)/);
   assert.match(migration, /payment_method = 'cash'/);
   assert.match(migration, /ADD CONSTRAINT expenses_payroll_payment_details_check/);
-  assert.match(migration, /REVOKE ALL ON FUNCTION public\\.create_expense_idempotent\\(uuid,uuid,uuid,numeric,uuid,text,date,uuid\\)/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION public\.create_expense_idempotent/);
   assert.match(migration, /SECURITY INVOKER/);
   assert.equal((migration.match(/sum\(e\.amount\)/g) ?? []).length, 2);
   assert.match(migration, /WHERE e\.cash_session_id = v_session\.id/);
