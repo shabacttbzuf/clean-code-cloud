@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(14);
+SELECT plan(22);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_key' AND data_type='uuid'), 'expenses store UUID idempotency keys');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_hash' AND data_type='text'), 'expenses store request fingerprints');
