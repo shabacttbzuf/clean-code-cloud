@@ -179,7 +179,6 @@ export function AppLauncher() {
               </div>
             ) : <p className="p-4 text-center text-sm text-muted-foreground">{search.trim() ? "لا توجد نتائج مطابقة لبحثك." : "لا توجد تطبيقات متاحة لحسابك حالياً."}</p>}
         </div>
-        </div>
       )}
     </div>
   );
