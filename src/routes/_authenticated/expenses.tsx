@@ -109,8 +109,8 @@ function Page() {
         _branch_id: branchId === "none" ? null : branchId,
         _description: description || null,
         _paid_at: paidAt,
-        _expense_payment_method: paymentMethod,
-        _expense_cash_session_id: paymentMethod === "cash" ? cashSessionId : null,
+        _payment_method: paymentMethod,
+        _cash_session_id: paymentMethod === "cash" ? cashSessionId : null,
       };
       const idempotencyScope = `expense:${tenantId}:${userId}`;
       const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, expenseArgs);
