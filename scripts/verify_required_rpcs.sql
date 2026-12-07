@@ -14,7 +14,7 @@ WITH expected_rpcs(proname, expected_min_args) AS (
     ('get_cash_session_expected', 1),
     ('close_cash_session', 2),
     ('adjust_inventory', 5),
-    ('create_expense_idempotent', 8),
+    ('create_expense_idempotent', 10),
     ('create_supplier_payment_idempotent', 9),
     ('create_customer_payment_idempotent', 7),
     ('run_monthly_payroll', 4),
