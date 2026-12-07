@@ -68,4 +68,5 @@ test("cash payroll disbursements lock and validate the open branch session", () 
   assert.match(migration, /cs\.branch_id = v_run\.branch_id/);
   assert.match(migration, /FOR UPDATE/);
   assert.match(migration, /v_session\.status <> 'open'/);
+  assert.match(migration, /cashier_id IS DISTINCT FROM v_actor/);
 });
