@@ -158,7 +158,6 @@ BEGIN
     'already_paid', false
   );
 END;
-$function$
-
+$function$;
 
 COMMIT;
