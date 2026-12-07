@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(25);
+SELECT plan(26);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_key' AND data_type='uuid'), 'expenses store UUID idempotency keys');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_hash' AND data_type='text'), 'expenses store request fingerprints');
@@ -38,6 +38,8 @@ SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.close_cash_session(u
 
 SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,payment_method,uuid,text)'::regprocedure), '%FROM public.cash_sessions cs%', 'cash payroll validates its session against the tenant and branch');
 SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,payment_method,uuid,text)'::regprocedure), '%FOR UPDATE%', 'cash payroll locks the session before recording its disbursement');
+
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,payment_method,uuid,text)'::regprocedure), '%cashier_id IS DISTINCT FROM v_actor%', 'cash payroll fails closed when the session cashier is not the authenticated actor');
 
 SELECT * FROM finish();
 ROLLBACK;
