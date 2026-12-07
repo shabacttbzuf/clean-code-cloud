@@ -3853,8 +3853,8 @@ export type Database = {
           _paid_at: string
           _tenant_id: string
           _user_id: string
-          _expense_payment_method: Database["public"]["Enums"]["payment_method"]
-          _expense_cash_session_id: string | null
+          _payment_method: Database["public"]["Enums"]["payment_method"]
+          _cash_session_id: string | null
         }
         Returns: Database["public"]["Tables"]["expenses"]["Row"]
       }
