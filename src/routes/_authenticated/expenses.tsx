@@ -20,6 +20,7 @@ import { getOrCreateIdempotencyKey, clearIdempotencyKey } from "@/lib/idempotenc
 export const Route = createFileRoute("/_authenticated/expenses")({ component: Page });
 
 type Expense = { id: string; amount: number; description: string | null; paid_at: string; category_id: string | null; branch_id: string | null };
+type OpenCashSession = { id: string; branch_id: string; opened_at: string };
 
 function Page() {
   const { tenantId, userId, tenant, membership, isSuperOwner, hasPermission } = useActiveTenant();
@@ -65,13 +66,25 @@ function Page() {
   const [categoryId, setCategoryId] = useState<string>("none");
   const [branchId, setBranchId] = useState<string>("none");
   const [description, setDescription] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<"cash" | "card" | "transfer">("cash");
+  const [cashSessionId, setCashSessionId] = useState("none");
   const defaultPaidAt = formatLocalDateKey();
   const [paidAt, setPaidAt] = useState(defaultPaidAt);
+  const cashSessions = useQuery({
+    queryKey: ["open-expense-cash-sessions", tenantId, branchId, userId],
+    queryFn: async () => {
+      if (!tenantId || branchId === "none") return [];
+      return fetchAllQueryRows<OpenCashSession>(supabase.from("cash_sessions")
+        .select("id, branch_id, opened_at").eq("tenant_id", tenantId)
+        .eq("branch_id", branchId).eq("status", "open").order("opened_at", { ascending: false }));
+    },
+    enabled: !!tenantId && branchId !== "none" && paymentMethod === "cash",
+  });
 
   useEffect(() => {
     const dirty = open && (
       amount.trim() !== "" || categoryId !== "none" || branchId !== "none" ||
-      description.trim() !== "" || paidAt !== defaultPaidAt
+      description.trim() !== "" || paidAt !== defaultPaidAt || paymentMethod !== "cash" || cashSessionId !== "none"
     );
     window.dispatchEvent(new CustomEvent("ras-workspace-dirty-change", {
       detail: { path: "/expenses", dirty },
@@ -87,6 +100,7 @@ function Page() {
       const amt = Number(amount);
       if (!Number.isFinite(amt) || amt <= 0) throw new Error("مبلغ غير صالح");
       if (!tenantId || !userId) throw new Error("المؤسسة أو المستخدم غير محدد.");
+      if (paymentMethod === "cash" && (branchId === "none" || cashSessionId === "none")) throw new Error("حدد الفرع والوردية النقدية المفتوحة لتسجيل المصروف النقدي.");
       const expenseArgs = {
         _tenant_id: tenantId,
         _user_id: userId,
@@ -95,6 +109,8 @@ function Page() {
         _branch_id: branchId === "none" ? null : branchId,
         _description: description || null,
         _paid_at: paidAt,
+        _expense_payment_method: paymentMethod,
+        _expense_cash_session_id: paymentMethod === "cash" ? cashSessionId : null,
       };
       const idempotencyScope = `expense:${tenantId}:${userId}`;
       const idempotencyKey = getOrCreateIdempotencyKey(idempotencyScope, expenseArgs);
@@ -114,6 +130,7 @@ function Page() {
       qc.invalidateQueries({ queryKey: ["expenses"] });
       toast.success("تم"); setOpen(false);
       setAmount(""); setDescription(""); setCategoryId("none"); setBranchId("none");
+      setPaymentMethod("cash"); setCashSessionId("none");
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "فشل"),
   });
@@ -149,6 +166,10 @@ function Page() {
                     </SelectContent>
                   </Select>
                 </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2"><Label>طريقة الدفع</Label><Select value={paymentMethod} onValueChange={(v) => { setPaymentMethod(v as "cash" | "card" | "transfer"); setCashSessionId("none"); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="cash">نقداً</SelectItem><SelectItem value="card">بطاقة</SelectItem><SelectItem value="transfer">تحويل</SelectItem></SelectContent></Select></div>
+                {paymentMethod === "cash" && <div className="space-y-2"><Label>الوردية النقدية</Label><Select value={cashSessionId} onValueChange={setCashSessionId} disabled={branchId === "none" || cashSessions.isLoading}><SelectTrigger><SelectValue placeholder="اختر الوردية المفتوحة" /></SelectTrigger><SelectContent>{(cashSessions.data ?? []).map((s) => <SelectItem key={s.id} value={s.id}>{formatDate(s.opened_at)}</SelectItem>)}</SelectContent></Select>{branchId !== "none" && !cashSessions.isLoading && (cashSessions.data?.length ?? 0) === 0 && <p className="text-xs text-destructive">لا توجد وردية مفتوحة لهذا الفرع.</p>}</div>}
               </div>
               <div className="space-y-2"><Label>الوصف</Label><Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} /></div>
               <DialogFooter><Button type="submit" disabled={!canCreateExpense || create.isPending}>{create.isPending && <Loader2 className="ml-2 h-4 w-4 animate-spin" />}حفظ</Button></DialogFooter>
