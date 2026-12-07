@@ -25,5 +25,15 @@ SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idemp
 
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), true, 'private expense implementation remains SECURITY DEFINER');
 
+
+SELECT ok(to_regprocedure('public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)') IS NOT NULL, 'cash-aware expense RPC exists');
+SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)'::regprocedure), false, 'cash-aware expense wrapper is SECURITY INVOKER');
+SELECT ok(has_function_privilege('authenticated','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)','EXECUTE'), 'authenticated can execute cash-aware expense RPC');
+SELECT ok(NOT has_function_privilege('anon','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)','EXECUTE'), 'anon cannot execute cash-aware expense RPC');
+SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='expense_cash_session_id'), 'ordinary expenses store their cash session separately from payroll');
+SELECT ok(EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='expenses' AND indexname='expenses_cash_session_reconciliation_idx'), 'cash expense reconciliation index exists');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.get_cash_session_expected(uuid)'::regprocedure), '%sum(e.amount)%', 'cash preview subtracts ordinary cash expenses');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.close_cash_session(uuid,numeric)'::regprocedure), '%sum(e.amount)%', 'cash close subtracts ordinary cash expenses');
+
 SELECT * FROM finish();
 ROLLBACK;
