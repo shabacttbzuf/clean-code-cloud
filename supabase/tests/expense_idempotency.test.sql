@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(22);
+SELECT plan(23);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_key' AND data_type='uuid'), 'expenses store UUID idempotency keys');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_hash' AND data_type='text'), 'expenses store request fingerprints');
@@ -26,6 +26,7 @@ SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idemp
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), true, 'private expense implementation remains SECURITY DEFINER');
 
 
+SELECT ok(NOT has_function_privilege('authenticated','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)','EXECUTE'), 'legacy eight-argument expense RPC is disabled to prevent untracked expenses');
 SELECT ok(to_regprocedure('public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)') IS NOT NULL, 'cash-aware expense RPC exists');
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)'::regprocedure), false, 'cash-aware expense wrapper is SECURITY INVOKER');
 SELECT ok(has_function_privilege('authenticated','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)','EXECUTE'), 'authenticated can execute cash-aware expense RPC');
