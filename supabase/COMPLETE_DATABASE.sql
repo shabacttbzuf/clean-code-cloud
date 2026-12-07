@@ -25699,6 +25699,13 @@ $function$;
 REVOKE ALL ON FUNCTION private.get_cash_session_expected(uuid) FROM PUBLIC, anon, service_role;
 GRANT EXECUTE ON FUNCTION private.get_cash_session_expected(uuid) TO authenticated;
 
+-- Disable the legacy eight-argument entry point: it cannot classify the
+-- payment method/session and would bypass the cash reconciliation ledger.
+REVOKE ALL ON FUNCTION private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.get_cash_session_expected(_session_id uuid)
 RETURNS numeric LANGUAGE sql SECURITY INVOKER
 SET search_path = pg_catalog, public, private, auth, pg_temp
