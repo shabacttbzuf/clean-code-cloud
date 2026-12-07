@@ -58,3 +58,14 @@ test("cash expenses carry a branch-scoped cash session into the reconciliation m
   assert.equal((migration.match(/sum\(e\.amount\)/g) ?? []).length, 2);
   assert.match(migration, /WHERE e\.cash_session_id = v_session\.id/);
 });
+
+
+test("cash payroll disbursements lock and validate the open branch session", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261208020000_lock_payroll_cash_session.sql", import.meta.url), "utf8");
+  assert.match(migration, /private\.mark_payroll_paid/);
+  assert.match(migration, /FROM public\.cash_sessions cs/);
+  assert.match(migration, /cs\.tenant_id = _tenant_id/);
+  assert.match(migration, /cs\.branch_id = v_run\.branch_id/);
+  assert.match(migration, /FOR UPDATE/);
+  assert.match(migration, /v_session\.status <> 'open'/);
+});
