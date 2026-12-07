@@ -34,12 +34,13 @@ test("launcher route registry contains only registered non-parameterized routes"
   for (const path of launcherRoutes) assert.ok(actualRoutes.has(path), `launcher path is not registered: ${path}`);
 });
 
-test("launcher supports search, favorites, recent usage, keyboard and outside-click dismissal", () => {
+test("launcher uses a flat searchable app grid without favorites or recent-usage sections", () => {
   assert.match(launcher, /ابحث عن تطبيق/);
-  assert.match(launcher, /ras-app-launcher-favorites-v1/);
-  assert.match(launcher, /ras-app-launcher-usage-v1/);
-  assert.match(launcher, /الأكثر استخداماً/);
+  assert.match(launcher, /const items = useMemo\(\(\) => groups\.flatMap/);
+  assert.match(launcher, /grid-cols-3/);
   assert.match(launcher, /event\.key === "Escape"/);
   assert.match(launcher, /pointerdown/);
-  assert.match(launcher, /const visibleItems = useMemo/);
+  assert.doesNotMatch(launcher, /ras-app-launcher-favorites-v1/);
+  assert.doesNotMatch(launcher, /ras-app-launcher-usage-v1/);
+  assert.doesNotMatch(launcher, /الأكثر استخداماً|المفضلة|المستخدمة مؤخراً/);
 });
