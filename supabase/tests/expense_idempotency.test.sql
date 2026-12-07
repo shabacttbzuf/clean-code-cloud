@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(23);
+SELECT plan(25);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_key' AND data_type='uuid'), 'expenses store UUID idempotency keys');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_hash' AND data_type='text'), 'expenses store request fingerprints');
@@ -35,6 +35,9 @@ SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='p
 SELECT ok(EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='expenses' AND indexname='expenses_cash_session_reconciliation_idx'), 'cash expense reconciliation index exists');
 SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.get_cash_session_expected(uuid)'::regprocedure), '%sum(e.amount)%', 'cash preview subtracts ordinary cash expenses');
 SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.close_cash_session(uuid,numeric)'::regprocedure), '%sum(e.amount)%', 'cash close subtracts ordinary cash expenses');
+
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,payment_method,uuid,text)'::regprocedure), '%FROM public.cash_sessions cs%', 'cash payroll validates its session against the tenant and branch');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.mark_payroll_paid(uuid,uuid,payment_method,uuid,text)'::regprocedure), '%FOR UPDATE%', 'cash payroll locks the session before recording its disbursement');
 
 SELECT * FROM finish();
 ROLLBACK;
