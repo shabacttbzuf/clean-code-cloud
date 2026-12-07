@@ -54,7 +54,7 @@ test("System Health Center route, route guard, sidebar, and app launcher integra
   assert.match(sidebar, /صحة النظام والتدقيق/);
   assert.match(launcher, /"\/health"/);
   assert.match(launcher, /url: "\/health"/);
-  assert.match(launcher, /فحص صحة النظام ومكوناته والتدقيق الشامل/);
+  assert.match(launcher, /title: "صحة النظام والتدقيق"/);
 });
 
 test("Health page includes required checks, server-only non-browser checks, and zero direct audit_logs browser inserts", () => {

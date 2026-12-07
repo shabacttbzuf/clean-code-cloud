@@ -21,16 +21,15 @@ test("launcher uses fail-closed active-tenant permissions without a second stale
   assert.match(launcher, /APP_LAUNCHER_ROUTE_PATHS\.has\(basePath\)/);
 });
 
-test("favorites and usage summaries are derived only from permission-filtered routes", () => {
-  assert.match(launcher, /const visibleItems = useMemo\(\(\) => groups\.flatMap/);
-  assert.match(launcher, /const favorites = useMemo/);
-  assert.match(launcher, /const mostUsed = useMemo/);
-  assert.match(launcher, /visibleItems\.filter\(\(item\) => favoriteUrls\.includes\(item\.url\)\)/);
-  assert.match(launcher, /usageCounts\[item\.url\] \?\? 0/);
+test("launcher renders a flat icon grid without favorites or recently-used sections", () => {
+  assert.match(launcher, /const items = useMemo\(\(\) => groups\.flatMap/);
+  assert.match(launcher, /items\.map\(/);
+  assert.match(launcher, /tileTone\(/);
+  assert.match(launcher, /ابحث عن تطبيق/);
+  assert.doesNotMatch(launcher, /ras-app-launcher-favorites-v1|ras-app-launcher-usage-v1|الأكثر استخداماً|المفضلة/);
 });
 
-test("launcher supports search, keyboard dismissal, and outside-click dismissal", () => {
-  assert.match(launcher, /ابحث عن تطبيق/);
+test("launcher supports keyboard dismissal and outside-click dismissal", () => {
   assert.match(launcher, /event\.key === "Escape"/);
   assert.match(launcher, /pointerdown/);
 });

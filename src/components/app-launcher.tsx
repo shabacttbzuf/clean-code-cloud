@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import {
   Search, LayoutGrid, Crown, Building, Briefcase, BadgeCheck,
-  KeyRound, History, UsersRound, ShieldCheck, ScrollText, Palette, Bookmark, Star, X, Clock, UserRound, Activity,
+  KeyRound, History, UsersRound, ShieldCheck, ScrollText, Palette, Bookmark, X, UserRound, Activity,
 } from "lucide-react";
 import { useActiveTenant } from "@/hooks/use-active-tenant";
 import { normalizeCustomShortcuts } from "@/lib/navigation-shortcuts";
@@ -27,58 +27,12 @@ const APP_LAUNCHER_ROUTE_PATHS = new Set([
   "/hr/leaves", "/hr/payroll", "/inventory", "/inventory/movements", "/sales", "/health",
 ]);
 
-const APP_DESCRIPTIONS: Record<string, string> = {
-  "/dashboard": "ملخص الأداء ومؤشرات العمل",
-  "/reports": "التقارير والتحليلات التشغيلية",
-  "/pos": "إنشاء المبيعات وإدارة نقطة البيع",
-  "/tables": "حالة الطاولات والطلبات",
-  "/sales": "الفواتير وسجل المبيعات",
-  "/cash-sessions": "فتح وإغلاق الورديات النقدية",
-  "/customers": "ملفات العملاء وحركتهم",
-  "/notifications": "التنبيهات ومتابعة المستجدات",
-  "/kitchen": "متابعة وتجهيز طلبات المطبخ",
-  "/inventory": "الأرصدة ومتابعة المخزون",
-  "/inventory/movements": "حركة الأصناف وسجل التغييرات",
-  "/suppliers": "بيانات الموردين",
-  "/purchases": "طلبات وفواتير المشتريات",
-  "/expenses": "تسجيل ومراجعة المصروفات",
-  "/expense-categories": "تنظيم تصنيفات المصروفات",
-  "/hr/employees": "ملفات الموظفين",
-  "/hr/attendance": "الحضور والانصراف",
-  "/hr/leaves": "طلبات الإجازات",
-  "/hr/compensation": "المكافآت والحسميات",
-  "/hr/payroll": "إدارة الرواتب",
-  "/support": "المساعدة والإبلاغ عن المشكلات",
-  "/branches": "إدارة الفروع",
-  "/products": "كتالوج المنتجات",
-  "/categories": "تصنيفات المنتجات",
-  "/users": "حسابات الموظفين",
-  "/team-permissions": "صلاحيات أعضاء الفريق",
-  "/settings": "إعدادات الشركة والنظام",
-  "/ads": "إدارة الإعلانات",
-  "/promotions": "العروض والخصومات",
-  "/users-admin": "إدارة المستخدمين المؤسسية",
-  "/companies": "الشركات التابعة",
-  "/departments": "الهيكل الإداري",
-  "/job-titles": "المسميات الوظيفية",
-  "/employment-types": "أنواع التوظيف",
-  "/roles": "الأدوار الوظيفية",
-  "/login-history": "سجل جلسات الدخول",
-  "/owner-center": "إدارة المالك الرئيسي",
-  "/admin": "إدارة وتهيئة النظام",
-  "/audit-logs": "سجل العمليات والتدقيق",
-  "/health": "فحص صحة النظام ومكوناته والتدقيق الشامل",
-  "/profile": "بيانات حسابك وتفضيلاته",
-};
-
 export function AppLauncher() {
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const launcherRef = useRef<HTMLDivElement>(null);
   const [customItems, setCustomItems] = useState<CustomShortcut[]>([]);
   const [navOverrides, setNavOverrides] = useState<Record<string, NavOverride>>({});
-  const [favoriteUrls, setFavoriteUrls] = useState<string[]>([]);
-  const [usageCounts, setUsageCounts] = useState<Record<string, number>>({});
   const { tenantId, userId, permissions, permissionsError, permissionsLoading, isSuperOwner } = useActiveTenant();
   const { totalCount } = useSuperOwner();
 
@@ -121,33 +75,6 @@ export function AppLauncher() {
       window.removeEventListener("storage", read);
     };
   }, []);
-
-  useEffect(() => {
-    try {
-      const favorites = JSON.parse(window.localStorage.getItem("ras-app-launcher-favorites-v1") || "[]");
-      setFavoriteUrls(Array.isArray(favorites) ? favorites.filter((value): value is string => typeof value === "string") : []);
-    } catch { setFavoriteUrls([]); }
-    try {
-      const usage = JSON.parse(window.localStorage.getItem("ras-app-launcher-usage-v1") || "{}");
-      setUsageCounts(usage && typeof usage === "object" && !Array.isArray(usage) ? usage : {});
-    } catch { setUsageCounts({}); }
-  }, []);
-
-  const toggleFavorite = (url: string) => {
-    setFavoriteUrls((current) => {
-      const next = current.includes(url) ? current.filter((item) => item !== url) : [...current, url];
-      try { window.localStorage.setItem("ras-app-launcher-favorites-v1", JSON.stringify(next)); } catch { /* storage may be unavailable */ }
-      return next;
-    });
-  };
-
-  const recordUsage = (url: string) => {
-    setUsageCounts((current) => {
-      const next = { ...current, [url]: (current[url] ?? 0) + 1 };
-      try { window.localStorage.setItem("ras-app-launcher-usage-v1", JSON.stringify(next)); } catch { /* storage may be unavailable */ }
-      return next;
-    });
-  };
 
   const groups = useMemo(() => {
     const allowed = (item: { permission?: string }) =>
@@ -192,7 +119,7 @@ export function AppLauncher() {
           const searchableNames = [item.title, effectiveTitle].map((title) => title.toLocaleLowerCase("ar"));
           return APP_LAUNCHER_ROUTE_PATHS.has(basePath) &&
             !navOverrides[basePath]?.hidden && allowed(item) &&
-            (searchableNames.some((title) => title.includes(needle)) || group.label.toLocaleLowerCase("ar").includes(needle));
+            searchableNames.some((title) => title.includes(needle));
         })
         .map((item) => ({
           ...item,
@@ -201,20 +128,21 @@ export function AppLauncher() {
     })).filter((group) => group.items.length);
   }, [isSuperOwner, totalCount, permissions, permissionsError, customItems, navOverrides, search]);
 
-  // Build shortcuts only from the currently visible, permission-filtered navigation.
-  // This prevents stale local favorites/usage entries from exposing inaccessible routes.
-  const visibleItems = useMemo(() => groups.flatMap((group) => group.items), [groups]);
-  const favorites = useMemo(
-    () => visibleItems.filter((item) => favoriteUrls.includes(item.url)),
-    [visibleItems, favoriteUrls],
-  );
-  const mostUsed = useMemo(
-    () => visibleItems
-      .filter((item) => (usageCounts[item.url] ?? 0) > 0)
-      .sort((a, b) => (usageCounts[b.url] ?? 0) - (usageCounts[a.url] ?? 0))
-      .slice(0, 6),
-    [visibleItems, usageCounts],
-  );
+  // Flatten permission-filtered navigation into one simple app grid.
+  const items = useMemo(() => groups.flatMap((group) => group.items), [groups]);
+
+  const tileTone = (url: string) => {
+    if (url.startsWith("/hr/") || url === "/users" || url === "/users-admin") return "bg-gradient-to-br from-fuchsia-500 to-purple-600";
+    if (url === "/inventory" || url.startsWith("/inventory/") || url === "/products" || url === "/categories") return "bg-gradient-to-br from-emerald-500 to-green-600";
+    if (url === "/purchases" || url === "/suppliers") return "bg-gradient-to-br from-violet-500 to-purple-600";
+    if (url === "/kitchen" || url === "/tables") return "bg-gradient-to-br from-orange-400 to-amber-500";
+    if (url === "/reports" || url === "/audit-logs" || url === "/health") return "bg-gradient-to-br from-cyan-500 to-blue-600";
+    if (url === "/ads" || url === "/promotions") return "bg-gradient-to-br from-rose-500 to-pink-600";
+    if (url === "/settings" || url === "/admin" || url === "/owner-center") return "bg-gradient-to-br from-blue-600 to-indigo-700";
+    if (url === "/expenses" || url === "/cash-sessions" || url === "/sales" || url === "/pos") return "bg-gradient-to-br from-sky-500 to-blue-600";
+    if (url === "/companies" || url === "/branches" || url === "/departments") return "bg-gradient-to-br from-teal-500 to-emerald-600";
+    return "bg-gradient-to-br from-indigo-500 to-blue-700";
+  };
 
   return (
     <div className="app-launcher-root relative" ref={launcherRef}>
@@ -222,71 +150,34 @@ export function AppLauncher() {
         <LayoutGrid className="h-[18px] w-[18px]" />
       </Button>
       {open && (
-        <div className="app-launcher-panel absolute right-0 top-full z-50 mt-2 max-h-[min(78dvh,680px)] w-[min(94vw,520px)] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-popover p-3 text-popover-foreground shadow-2xl ring-1 ring-black/5 sm:p-4" dir="rtl">
+        <div className="app-launcher-panel absolute right-0 top-full z-50 mt-2 max-h-[min(78dvh,680px)] w-[min(94vw,560px)] max-w-[calc(100vw-1rem)] overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-popover p-3 text-popover-foreground shadow-2xl ring-1 ring-black/5 sm:p-4" dir="rtl">
           <div className="mb-3 flex items-center justify-between">
             <div>
-              <h2 className="text-base font-bold text-[#173b67]">التطبيقات والأقسام</h2>
-              <p className="text-[11px] text-muted-foreground">وصول سريع إلى وحدات النظام المتاحة لك</p>
+              <h2 className="text-base font-bold text-[#173b67]">التطبيقات</h2>
+              <p className="text-[11px] text-muted-foreground">اختر التطبيق الذي تريد فتحه</p>
             </div>
             <Button type="button" variant="ghost" size="icon" className="h-8 w-8 rounded-full" aria-label="إغلاق لوحة التطبيقات" onClick={() => { setOpen(false); setSearch(""); }}>
               <X className="h-4 w-4" />
             </Button>
           </div>
-          <div className="mb-3 flex items-center gap-2">
+          <div className="mb-4 flex items-center gap-2">
             <Search className="h-4 w-4 text-muted-foreground" />
             <Input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث عن تطبيق..." aria-label="البحث عن تطبيق" />
           </div>
-          {!search.trim() && (favorites.length > 0 || mostUsed.length > 0) && (
-            <div className="mb-4 grid gap-3 sm:grid-cols-2">
-              {favorites.length > 0 && (
-                <section className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3">
-                  <h3 className="mb-2 flex items-center gap-2 text-xs font-bold text-amber-800"><Star className="h-3.5 w-3.5 fill-current" /> المفضلة</h3>
-                  <div className="flex flex-wrap gap-2">
-                    {favorites.slice(0, 6).map((item) => (
-                      <Link key={item.url} to={item.url as any} onClick={() => { recordUsage(item.url); setOpen(false); }} className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-white px-2.5 py-2 text-xs font-semibold hover:border-amber-400">
-                        <item.icon className="h-4 w-4 text-amber-700" />{item.title}
-                      </Link>
-                    ))}
-                  </div>
-                </section>
-              )}
-              {mostUsed.length > 0 && (
-                <section className="rounded-xl border border-blue-100 bg-blue-50/50 p-3">
-                  <h3 className="mb-2 flex items-center gap-2 text-xs font-bold text-[#174b91]"><Clock className="h-3.5 w-3.5" /> الأكثر استخداماً</h3>
-                  <div className="flex flex-wrap gap-2">
-                    {mostUsed.map((item) => (
-                      <Link key={item.url} to={item.url as any} onClick={() => { recordUsage(item.url); setOpen(false); }} className="inline-flex items-center gap-1.5 rounded-lg border border-blue-100 bg-white px-2.5 py-2 text-xs font-semibold hover:border-blue-300">
-                        <item.icon className="h-4 w-4 text-[#174b91]" />{item.title}
-                      </Link>
-                    ))}
-                  </div>
-                </section>
-              )}
-            </div>
-          )}
           {permissionsError ? <p role="alert" className="p-3 text-sm text-destructive">تعذر تحميل صلاحيات التطبيقات.</p> :
             permissionsLoading && !isSuperOwner ? <p className="p-3 text-sm text-muted-foreground">جارٍ التحقق من الصلاحيات...</p> :
-            groups.length ? groups.map((group) => (
-              <section key={group.label} className="mb-3 last:mb-0">
-                <h3 className="mb-2 text-xs font-semibold text-muted-foreground">{group.label}</h3>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {group.items.map((item) => (
-                    <div key={item.url} className="group relative">
-                      <Link to={item.url as any} onClick={() => { recordUsage(item.url); setOpen(false); setSearch(""); }} className="flex min-h-[76px] items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-3 pe-9 text-sm font-semibold shadow-sm transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                        <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ring-1 ${navigationIconTone(item.url)}`}><item.icon className="h-5 w-5" /></span>
-                        <span className="min-w-0 text-right">
-                          <span className="block truncate">{item.title}</span>
-                          <span className="mt-0.5 block truncate text-[10px] font-normal text-slate-500">{APP_DESCRIPTIONS[item.url.split("#")[0]] || "فتح هذه الوحدة من النظام"}</span>
-                        </span>
-                      </Link>
-                      <button type="button" aria-label={favoriteUrls.includes(item.url) ? `إزالة ${item.title} من المفضلة` : `إضافة ${item.title} إلى المفضلة`} aria-pressed={favoriteUrls.includes(item.url)} onClick={() => toggleFavorite(item.url)} className="absolute right-2 top-1/2 z-10 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-lg text-amber-500 transition hover:bg-amber-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400">
-                        <Star className={`h-4 w-4 ${favoriteUrls.includes(item.url) ? "fill-current" : ""}`} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            )) : <p className="p-4 text-center text-sm text-muted-foreground">{search.trim() ? "لا توجد نتائج مطابقة لبحثك." : "لا توجد تطبيقات متاحة لحسابك حالياً."}</p>}
+            items.length ? (
+              <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 sm:gap-4">
+                {items.map((item) => (
+                  <Link key={item.url} to={item.url as any} onClick={() => { setOpen(false); setSearch(""); }} className="flex min-h-[108px] flex-col items-center justify-center gap-2 rounded-2xl border border-slate-200/80 bg-white px-2 py-3 text-center shadow-sm transition hover:-translate-y-0.5 hover:border-[#d6ad55]/70 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                    <span className={`grid h-12 w-12 place-items-center rounded-2xl text-white shadow-md ring-1 ring-black/5 ${tileTone(item.url)}`}>
+                      <item.icon className="h-6 w-6" strokeWidth={2.2} />
+                    </span>
+                    <span className="line-clamp-2 text-xs font-bold leading-5 text-[#173b67]">{item.title}</span>
+                  </Link>
+                ))}
+              </div>
+            ) : <p className="p-4 text-center text-sm text-muted-foreground">{search.trim() ? "لا توجد نتائج مطابقة لبحثك." : "لا توجد تطبيقات متاحة لحسابك حالياً."}</p>}
         </div>
       )}
     </div>
