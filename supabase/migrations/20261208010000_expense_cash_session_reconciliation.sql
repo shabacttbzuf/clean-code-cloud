@@ -12,7 +12,7 @@ ALTER TABLE public.expenses
     OR (expense_payment_method = 'cash' AND expense_cash_session_id IS NOT NULL AND branch_id IS NOT NULL)
     OR (expense_payment_method IN ('card', 'transfer') AND expense_cash_session_id IS NULL)
   ),
-  ADD CONSTRAINT expenses_cash_session_scope_fkey
+  ADD CONSTRAINT expenses_expense_cash_session_scope_fkey
     FOREIGN KEY (expense_cash_session_id, tenant_id, branch_id)
     REFERENCES public.cash_sessions(id, tenant_id, branch_id) ON DELETE RESTRICT;
 
