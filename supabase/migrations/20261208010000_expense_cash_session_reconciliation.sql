@@ -2,28 +2,30 @@
 -- Payroll disbursements remain in the dedicated payroll ledger and are not double-counted.
 BEGIN;
 
+-- Reuse the existing payment_method/cash_session_id columns and FK. The old
+-- constraint only permitted those fields for payroll-linked rows.
 ALTER TABLE public.expenses
-  ADD COLUMN expense_payment_method public.payment_method,
-  ADD COLUMN expense_cash_session_id uuid;
+  DROP CONSTRAINT expenses_payroll_payment_details_check,
+  ADD CONSTRAINT expenses_payroll_payment_details_check CHECK (
+    (payroll_run_id IS NULL AND (
+      (payment_method IS NULL AND cash_session_id IS NULL AND payment_reference IS NULL)
+      OR (payment_method = 'cash' AND cash_session_id IS NOT NULL AND branch_id IS NOT NULL AND payment_reference IS NULL)
+      OR (payment_method IN ('card', 'transfer') AND cash_session_id IS NULL)
+    ))
+    OR (payroll_run_id IS NOT NULL AND payment_method = 'cash'
+        AND cash_session_id IS NOT NULL AND payment_reference IS NULL)
+    OR (payroll_run_id IS NOT NULL AND payment_method IN ('card', 'transfer')
+        AND cash_session_id IS NULL AND payment_reference IS NOT NULL)
+  );
 
-ALTER TABLE public.expenses
-  ADD CONSTRAINT expenses_cash_payment_details_check CHECK (
-    (expense_payment_method IS NULL AND expense_cash_session_id IS NULL)
-    OR (expense_payment_method = 'cash' AND expense_cash_session_id IS NOT NULL AND branch_id IS NOT NULL)
-    OR (expense_payment_method IN ('card', 'transfer') AND expense_cash_session_id IS NULL)
-  ),
-  ADD CONSTRAINT expenses_expense_cash_session_scope_fkey
-    FOREIGN KEY (expense_cash_session_id, tenant_id, branch_id)
-    REFERENCES public.cash_sessions(id, tenant_id, branch_id) ON DELETE RESTRICT;
-
-CREATE INDEX expenses_cash_session_reconciliation_idx
-  ON public.expenses (tenant_id, branch_id, expense_cash_session_id)
-  WHERE expense_payment_method = 'cash' AND expense_cash_session_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS expenses_cash_session_reconciliation_idx
+  ON public.expenses (tenant_id, branch_id, cash_session_id)
+  WHERE payroll_run_id IS NULL AND payment_method = 'cash' AND cash_session_id IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION private.create_expense_idempotent(
   _tenant_id uuid, _branch_id uuid, _user_id uuid, _amount numeric,
   _category_id uuid, _description text, _paid_at date, _idempotency_key uuid,
-  _expense_payment_method public.payment_method, _expense_cash_session_id uuid
+  _payment_method public.payment_method, _cash_session_id uuid
 )
 RETURNS public.expenses
 LANGUAGE plpgsql
@@ -40,8 +42,8 @@ BEGIN
   IF v_actor_id IS NULL OR _user_id IS DISTINCT FROM v_actor_id THEN
     RAISE EXCEPTION 'Expense creator must match the authenticated user' USING ERRCODE = '42501';
   END IF;
-  IF _idempotency_key IS NULL OR _expense_payment_method IS NULL
-     OR _expense_payment_method NOT IN ('cash', 'card', 'transfer') THEN
+  IF _idempotency_key IS NULL OR _payment_method IS NULL
+     OR _payment_method NOT IN ('cash', 'card', 'transfer') THEN
     RAISE EXCEPTION 'Expense idempotency key and supported payment method are required' USING ERRCODE = '22023';
   END IF;
   IF _tenant_id IS NULL OR _amount IS NULL OR _amount <= 0
@@ -65,12 +67,12 @@ BEGIN
     RAISE EXCEPTION 'Company-wide expense is outside the authenticated user scope' USING ERRCODE = '42501';
   END IF;
 
-  IF _expense_payment_method = 'cash' THEN
-    IF _branch_id IS NULL OR _expense_cash_session_id IS NULL THEN
+  IF _payment_method = 'cash' THEN
+    IF _branch_id IS NULL OR _cash_session_id IS NULL THEN
       RAISE EXCEPTION 'Cash expenses require a branch and an open cash session' USING ERRCODE = '22023';
     END IF;
     SELECT * INTO v_session FROM public.cash_sessions
-     WHERE id = _expense_cash_session_id AND tenant_id = _tenant_id AND branch_id = _branch_id
+     WHERE id = _cash_session_id AND tenant_id = _tenant_id AND branch_id = _branch_id
      FOR UPDATE;
     IF NOT FOUND OR v_session.status <> 'open' THEN
       RAISE EXCEPTION 'Cash session is not open for this expense branch' USING ERRCODE = '55000';
@@ -80,7 +82,7 @@ BEGIN
        AND NOT public.is_super_owner(v_actor_id) THEN
       RAISE EXCEPTION 'Cannot record an expense against another cashier session' USING ERRCODE = '42501';
     END IF;
-  ELSIF _expense_cash_session_id IS NOT NULL THEN
+  ELSIF _cash_session_id IS NOT NULL THEN
     RAISE EXCEPTION 'Non-cash expenses cannot reference a cash session' USING ERRCODE = '22023';
   END IF;
 
@@ -93,8 +95,8 @@ BEGIN
   v_request_hash := private.expense_request_hash(
     _tenant_id, _branch_id, _user_id, _amount, _category_id, _description, _paid_at
   ) || ':' || encode(extensions.digest(convert_to(jsonb_build_object(
-    'expense_payment_method', _expense_payment_method,
-    'expense_cash_session_id', _expense_cash_session_id
+    'payment_method', _payment_method,
+    'cash_session_id', _cash_session_id
   )::text, 'UTF8'), 'sha256'), 'hex');
 
   PERFORM pg_advisory_xact_lock(hashtextextended(
@@ -114,10 +116,10 @@ BEGIN
   VALUES (txid_current(), pg_backend_pid(), v_actor_id, 'public.expenses.insert', v_expense_id);
   INSERT INTO public.expenses (
     id, tenant_id, branch_id, user_id, amount, category_id, description, paid_at,
-    expense_payment_method, expense_cash_session_id
+    payment_method, cash_session_id
   ) VALUES (
     v_expense_id, _tenant_id, _branch_id, _user_id, _amount, _category_id,
-    NULLIF(btrim(_description), ''), _paid_at, _expense_payment_method, _expense_cash_session_id
+    NULLIF(btrim(_description), ''), _paid_at, _payment_method, _cash_session_id
   ) RETURNING * INTO v_expense;
 
   INSERT INTO private.idempotency_write_contexts(transaction_id, backend_pid, actor_id, table_name, row_id)
@@ -137,7 +139,7 @@ GRANT EXECUTE ON FUNCTION private.create_expense_idempotent(uuid,uuid,uuid,numer
 CREATE OR REPLACE FUNCTION public.create_expense_idempotent(
   _tenant_id uuid, _branch_id uuid, _user_id uuid, _amount numeric,
   _category_id uuid, _description text, _paid_at date, _idempotency_key uuid,
-  _expense_payment_method public.payment_method, _expense_cash_session_id uuid
+  _payment_method public.payment_method, _cash_session_id uuid
 )
 RETURNS public.expenses
 LANGUAGE sql
@@ -191,8 +193,8 @@ BEGIN
         WHERE pr.cash_session_id = v_session.id AND pr.tenant_id = v_session.tenant_id
           AND pr.branch_id = v_session.branch_id AND pr.status = 'paid' AND pr.payment_method = 'cash'), 0)
       - coalesce((SELECT sum(e.amount) FROM public.expenses e
-        WHERE e.expense_cash_session_id = v_session.id AND e.tenant_id = v_session.tenant_id
-          AND e.branch_id = v_session.branch_id AND e.expense_payment_method = 'cash'
+        WHERE e.cash_session_id = v_session.id AND e.tenant_id = v_session.tenant_id
+          AND e.branch_id = v_session.branch_id AND e.payment_method = 'cash'
           AND e.payroll_run_id IS NULL), 0),
       2
     ) INTO v_expected;
@@ -253,8 +255,8 @@ BEGIN
         WHERE pr.cash_session_id = v_session.id AND pr.tenant_id = v_session.tenant_id AND pr.branch_id = v_session.branch_id
           AND pr.status = 'paid' AND pr.payment_method = 'cash'), 0)
       - coalesce((SELECT sum(e.amount) FROM public.expenses e
-        WHERE e.expense_cash_session_id = v_session.id AND e.tenant_id = v_session.tenant_id AND e.branch_id = v_session.branch_id
-          AND e.expense_payment_method = 'cash' AND e.payroll_run_id IS NULL), 0),
+        WHERE e.cash_session_id = v_session.id AND e.tenant_id = v_session.tenant_id AND e.branch_id = v_session.branch_id
+          AND e.payment_method = 'cash' AND e.payroll_run_id IS NULL), 0),
       2
     ) INTO v_expected;
   UPDATE public.cash_sessions SET status = 'closed', closing_balance = _closing_balance,
