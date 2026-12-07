@@ -1178,6 +1178,8 @@ export type Database = {
           payment_reference?: string | null
           idempotency_key?: string | null
           idempotency_hash?: string | null
+          expense_payment_method?: Database["public"]["Enums"]["payment_method"] | null
+          expense_cash_session_id?: string | null
           paid_at?: string
           tenant_id?: string
           updated_at?: string
@@ -1213,7 +1215,7 @@ export type Database = {
             referencedColumns: ["id", "tenant_id", "branch_id"]
           },
           {
-            foreignKeyName: "expenses_cash_session_scope_fkey"
+            foreignKeyName: "expenses_expense_cash_session_scope_fkey"
             columns: ["expense_cash_session_id", "tenant_id", "branch_id"]
             isOneToOne: false
             referencedRelation: "cash_sessions"
