@@ -40,7 +40,8 @@ BEGIN
   IF v_actor_id IS NULL OR _user_id IS DISTINCT FROM v_actor_id THEN
     RAISE EXCEPTION 'Expense creator must match the authenticated user' USING ERRCODE = '42501';
   END IF;
-  IF _idempotency_key IS NULL OR _expense_payment_method NOT IN ('cash', 'card', 'transfer') THEN
+  IF _idempotency_key IS NULL OR _expense_payment_method IS NULL
+     OR _expense_payment_method NOT IN ('cash', 'card', 'transfer') THEN
     RAISE EXCEPTION 'Expense idempotency key and supported payment method are required' USING ERRCODE = '22023';
   END IF;
   IF _tenant_id IS NULL OR _amount IS NULL OR _amount <= 0
