@@ -37,3 +37,17 @@ test("expense idempotency metadata requires a private transaction capability", (
   assert.match(migration, /idempotency_write_contexts/);
   assert.doesNotMatch(migration, /set_config|current_setting/);
 });
+
+
+test("cash expenses carry a branch-scoped cash session into the reconciliation migration", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261208010000_expense_cash_session_reconciliation.sql", import.meta.url), "utf8");
+  assert.match(expenses, /_expense_payment_method: paymentMethod/);
+  assert.match(expenses, /_expense_cash_session_id:/);
+  assert.match(expenses, /cash_sessions/);
+  assert.match(migration, /expense_cash_session_id/);
+  assert.match(migration, /FOR UPDATE/);
+  assert.match(migration, /private\.can_access_branch/);
+  assert.match(migration, /sum\(e\.amount\)/);
+  assert.match(migration, /expense_payment_method = 'cash'/);
+  assert.match(migration, /SECURITY INVOKER/);
+});
