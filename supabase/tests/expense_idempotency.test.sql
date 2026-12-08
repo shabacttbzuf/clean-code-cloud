@@ -10,8 +10,8 @@ SELECT ok(to_regprocedure('public.create_expense_idempotent(uuid,uuid,uuid,numer
 SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), false, 'public expense wrapper is SECURITY INVOKER');
 SELECT alike((SELECT proconfig::text FROM pg_proc WHERE oid='public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%search_path=pg_catalog, public, private, auth, pg_temp%', 'expense wrapper pins its search_path');
 
-SELECT ok(has_function_privilege('authenticated','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)','EXECUTE'), 'authenticated users can execute expense wrapper');
-SELECT ok(NOT has_function_privilege('anon','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)','EXECUTE'), 'anon cannot execute expense wrapper');
+SELECT ok(has_function_privilege('authenticated','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)','EXECUTE'), 'authenticated users can execute cash-aware expense wrapper');
+SELECT ok(NOT has_function_privilege('anon','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)','EXECUTE'), 'anon cannot execute cash-aware expense wrapper');
 
 SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'expense retries serialize on the request key');
 SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'expense retries reject key reuse with a different payload');
