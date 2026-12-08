@@ -328,7 +328,13 @@
 
 167. `supabase/migrations/20261207010000_index_remaining_foreign_keys.sql`
 
-**الإجمالي: 167 ترحيلاً.**
+168. `supabase/migrations/20261208010000_expense_cash_session_reconciliation.sql`
+
+169. `supabase/migrations/20261208020000_lock_payroll_cash_session.sql`
+
+170. `supabase/migrations/20261208030000_scope_void_sale_idempotency_result.sql`
+
+**الإجمالي: 170 ترحيلاً.**
 
 ملاحظة مصالحة: ترحيل تحسين سياسات notification_reads طُبق مرة واحدة على الإنتاج بالإصدار `20261130194848`.
 ملاحظة مصالحة: ترحيل حماية تعديل صلاحيات المستخدمين طُبق مرة واحدة على الإنتاج بالإصدار `20261130203911`.

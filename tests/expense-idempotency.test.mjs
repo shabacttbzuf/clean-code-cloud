@@ -37,3 +37,36 @@ test("expense idempotency metadata requires a private transaction capability", (
   assert.match(migration, /idempotency_write_contexts/);
   assert.doesNotMatch(migration, /set_config|current_setting/);
 });
+
+
+test("cash expenses carry a branch-scoped cash session into the reconciliation migration", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261208010000_expense_cash_session_reconciliation.sql", import.meta.url), "utf8");
+  assert.match(expenses, /_payment_method: paymentMethod/);
+  assert.match(expenses, /_cash_session_id:/);
+  assert.match(expenses, /cash_sessions/);
+  assert.match(expenses, /setBranchId\(value\); setCashSessionId\("none"\)/);
+  assert.match(expenses, /cashSessionId === "none"/);
+  assert.match(migration, /cash_session_id/);
+  assert.match(migration, /DROP CONSTRAINT expenses_payroll_payment_details_check/);
+  assert.match(migration, /FOR UPDATE/);
+  assert.match(migration, /private\.can_access_branch/);
+  assert.match(migration, /sum\(e\.amount\)/);
+  assert.match(migration, /payment_method = 'cash'/);
+  assert.match(migration, /ADD CONSTRAINT expenses_payroll_payment_details_check/);
+  assert.match(migration, /REVOKE ALL ON FUNCTION public\.create_expense_idempotent/);
+  assert.match(migration, /SECURITY INVOKER/);
+  assert.equal((migration.match(/sum\(e\.amount\)/g) ?? []).length, 2);
+  assert.match(migration, /WHERE e\.cash_session_id = v_session\.id/);
+});
+
+
+test("cash payroll disbursements lock and validate the open branch session", () => {
+  const migration = readFileSync(new URL("../supabase/migrations/20261208020000_lock_payroll_cash_session.sql", import.meta.url), "utf8");
+  assert.match(migration, /private\.mark_payroll_paid/);
+  assert.match(migration, /FROM public\.cash_sessions cs/);
+  assert.match(migration, /cs\.tenant_id = _tenant_id/);
+  assert.match(migration, /cs\.branch_id = v_run\.branch_id/);
+  assert.match(migration, /FOR UPDATE/);
+  assert.match(migration, /v_session\.status <> 'open'/);
+  assert.match(migration, /cashier_id IS DISTINCT FROM v_actor/);
+});
