@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(26);
+SELECT plan(27);
 
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_key' AND data_type='uuid'), 'expenses store UUID idempotency keys');
 SELECT ok(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='expenses' AND column_name='idempotency_hash' AND data_type='text'), 'expenses store request fingerprints');
@@ -13,17 +13,18 @@ SELECT alike((SELECT proconfig::text FROM pg_proc WHERE oid='public.create_expen
 SELECT ok(has_function_privilege('authenticated','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)','EXECUTE'), 'authenticated users can execute cash-aware expense wrapper');
 SELECT ok(NOT has_function_privilege('anon','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)','EXECUTE'), 'anon cannot execute cash-aware expense wrapper');
 
-SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'expense retries serialize on the request key');
-SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'expense retries reject key reuse with a different payload');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)'::regprocedure), '%pg_advisory_xact_lock%', 'expense retries serialize on the request key');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)'::regprocedure), '%idempotency_hash IS DISTINCT FROM v_request_hash%', 'expense retries reject key reuse with a different payload');
 SELECT ok(
   EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_expenses_idempotency_insert' AND NOT tgisinternal)
   AND EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='trg_guard_expenses_idempotency_metadata' AND NOT tgisinternal),
   'expense idempotency metadata cannot be forged or changed directly'
 );
 
-SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), '%INSERT INTO private.idempotency_write_contexts%', 'expense wrapper registers a one-time private metadata write capability');
+SELECT alike((SELECT prosrc FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)'::regprocedure), '%INSERT INTO private.idempotency_write_contexts%', 'expense wrapper registers a one-time private metadata write capability');
 
-SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)'::regprocedure), true, 'private expense implementation remains SECURITY DEFINER');
+SELECT is((SELECT prosecdef FROM pg_proc WHERE oid='private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)'::regprocedure), true, 'private expense implementation remains SECURITY DEFINER');
+SELECT ok(has_function_privilege('authenticated','private.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid,public.payment_method,uuid)'::regprocedure,'EXECUTE'), 'authenticated can invoke private expense worker through the invoker wrapper');
 
 
 SELECT ok(NOT has_function_privilege('authenticated','public.create_expense_idempotent(uuid,uuid,uuid,numeric,uuid,text,date,uuid)','EXECUTE'), 'legacy eight-argument expense RPC is disabled to prevent untracked expenses');
